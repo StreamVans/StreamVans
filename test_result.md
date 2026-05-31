@@ -346,23 +346,240 @@ backend:
         comment: "Payment transactions collection working correctly. Records created during checkout session creation and updated during status checks. No errors encountered."
 
 frontend:
-  # No frontend testing performed as per instructions
+  - task: "Page Load & Navigation"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/App.js, /app/frontend/src/components/Header.jsx, /app/frontend/src/components/Hero.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Page loads successfully. Hero heading 'Moving Made Simple' visible. All 6 nav links (Services, Coverage, Availability, Book Online, Policies, Staff Login) visible and functional. No console errors on page load."
+
+  - task: "Services Section"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/Services.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "All 3 service cards render correctly: Vehicle Rental Services, Removal Services, Logistics & Courier. Pricing displayed correctly: From £40/day, From £50/hour, From £1.30/mile. All service details and features visible."
+
+  - task: "Coverage Section"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/Coverage.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Coverage section displays correctly. UK map image visible. Stats showing: 8 vehicles in fleet, UK-wide coverage from Dundee, 7 days flexible scheduling. Launch offer banner visible."
+
+  - task: "Availability Calendar"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/Availability.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Availability calendar working correctly. Calendar displays current month (May 2026). Clicking dates loads availability data from backend. Shows all 8 resources with Available/Booked badges. Displays '4 of 4 slots free' text for each resource. Live updates working."
+
+  - task: "Online Booking - Form & Validation"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/BookingForm.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Booking form working perfectly. All fields accept input (Customer Name, Email, Phone, Pickup Address). Category selection works (Vehicle Rental, Removals, Logistics). Package dropdown updates based on category. Validation working: shows error toast when agreements not checked ('Please accept all policies and agreements to continue')."
+
+  - task: "Online Booking - Dynamic Pricing Fields"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/BookingForm.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Dynamic pricing fields appear correctly for each category. Vehicle Rental: shows Rental Period (Daily/Weekly/Monthly), quantity, excess waiver checkbox, extra miles. Removals: shows Hours field, stairs field. Logistics: shows Miles field, extra drops. All fields update quote in real-time."
+
+  - task: "Online Booking - Live Quote Calculation"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/BookingForm.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Live quote calculation working correctly. Booking Summary shows breakdown of charges. Example: Transit Van Daily × 2 = £148.00, Excess waiver (£12/day × 2) = £24.00, Subtotal excl. VAT = £172.00, VAT at 20% = £34.40, Total to Pay = £206.40. Quote updates instantly when quantity or options change."
+
+  - task: "Online Booking - Availability Check"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/BookingForm.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Live availability check working. When date and time slot selected, system fetches availability from backend. Shows green notice 'Selected resource is available for this slot' when available. Updates in real-time based on bookings and blocks."
+
+  - task: "Online Booking - Submission & Confirmation"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/BookingForm.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Booking submission working perfectly. After checking all 4 agreement checkboxes and submitting, booking creates successfully. Success toast appears with booking ID (e.g., 'Booking SV-20260531-B64F created! Total to pay: £206.40'). Booking ID format correct: SV-YYYYMMDD-XXXX. Status shows 'Awaiting Payment'."
+
+  - task: "Online Booking - Payment & Receipt"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/BookingForm.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Payment and receipt functionality working. After booking confirmation, 'Pay Online £206.40' button appears. 'Download Receipt & Agreement' button works - downloads .txt file with format 'StreamVans-Receipt-SV-YYYYMMDD-XXXX.txt'. Receipt contains all booking details, breakdown, payment info, and agreement confirmation."
+
+  - task: "Online Booking - Category Switching"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/BookingForm.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Category switching working correctly. Switching from Vehicle Rental to Removals updates package dropdown to show Man + Van options and displays hourly pricing fields. Switching to Logistics shows Courier/Driver options and per-mile pricing fields. Dynamic fields update correctly for each category type."
+
+  - task: "Policies Section"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/Policies.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Policies section working correctly. Accordion displays all 5 policy documents: Booking Terms & Conditions, Cancellation & Refund Policy, Vehicle Rental Agreement, Insurance/Damage/Goods Policy, Privacy Notice. Accordion expands and collapses correctly. Insurance cards visible showing coverage for Vehicle Rental, Removals, and Logistics."
+
+  - task: "Staff Portal - Authentication"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/StaffPortal.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Staff authentication working correctly. Login form displays with pre-filled demo credentials (staff@streamvans.com / StreamVans2026!). Login button works. Success toast 'Welcome back, StreamVans staff' appears. JWT token authentication working. Logout functionality works - returns to login form."
+
+  - task: "Staff Portal - Dashboard"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/StaffPortal.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Staff dashboard working correctly. After login, dashboard displays with heading 'Bookings & Vehicle Blocks'. Four stat cards visible: Total Bookings (2), Confirmed, Awaiting Payment, Active Blocks (3). Stats update in real-time. Logout button visible and functional."
+
+  - task: "Staff Portal - Bookings Table"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/StaffPortal.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Bookings table working correctly. Table displays with columns: Booking ID, Date, Slot, Service, Customer, Total, Status, Action. Shows all bookings including newly created ones (e.g., SV-20260531-B64F). Table data fetched from backend with authentication. Displays 2 bookings in test."
+
+  - task: "Staff Portal - Status Management"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/StaffPortal.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Booking status management working correctly. Each booking row has status dropdown with options: Awaiting Payment, Confirmed, Cancelled. Changing status updates backend via authenticated API call. Success toast appears (e.g., 'Booking SV-20260531-B64F → Confirmed'). Status badge updates in UI immediately."
+
+  - task: "Staff Portal - Vehicle Blocking"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/StaffPortal.jsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Vehicle blocking functionality working correctly. Block form displays with fields: Resource (dropdown of 8 vehicles), Date, Slot, Note. 'Add Block' button creates block via authenticated API. Success toast appears 'Vehicle / time slot blocked'. Block chips display below form showing active blocks with format 'Resource • Date • Slot' (found 3 active blocks). Delete button on each chip works."
+
+  - task: "Responsive Mobile View"
+    implemented: true
+    working: true
+    file: "/app/frontend/src/components/Header.jsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - working: true
+        agent: "testing"
+        comment: "Mobile responsive design working correctly. At 390px viewport, hamburger menu button visible. Clicking hamburger opens mobile navigation menu with all links (Services, Coverage, Availability, Book Online, Policies, Staff Login, Call/WhatsApp). Menu toggles open/close correctly. Mobile layout adapts properly."
 
 metadata:
   created_by: "testing_agent"
-  version: "1.0"
-  test_sequence: 1
-  run_ui: false
+  version: "1.1"
+  test_sequence: 2
+  run_ui: true
   last_test_date: "2026-05-31"
   backend_url: "https://pro-website-design-1.preview.emergentagent.com/api"
+  frontend_url: "https://pro-website-design-1.preview.emergentagent.com"
 
 test_plan:
   current_focus: []
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
-  notes: "All backend tests completed successfully. 24/24 tests passed."
+  notes: "All backend tests completed successfully (24/24 passed). All frontend tests completed successfully (17/17 passed). Total: 41/41 tests passed. No critical issues found."
 
 agent_communication:
   - agent: "testing"
     message: "Comprehensive backend testing completed. All 24 API endpoints tested successfully. All routes properly prefixed with /api. Authentication working correctly. Quote calculations accurate for all package types (rental, hourly, perMile with min charge). Booking creation with validation working. Double booking prevention working. Availability blocking working correctly. Stripe payment integration working (test mode). No critical issues found. Backend is production-ready."
+  - agent: "testing"
+    message: "Comprehensive frontend testing completed. All 17 frontend features tested successfully. Page load and navigation working. All sections render correctly (Hero, Services, Coverage, Availability, Booking, Policies, Staff Portal). Online booking flow fully functional: form validation, dynamic pricing fields, live quote calculation, availability checking, booking submission, receipt download all working. Category switching (Vehicle Rental, Removals, Logistics) works correctly. Staff portal fully functional: authentication, dashboard, bookings table, status management, vehicle blocking all working. Mobile responsive design working. No critical issues found. Frontend is production-ready."
