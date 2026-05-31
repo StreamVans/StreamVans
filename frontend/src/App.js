@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import "./App.css";
+import { toast } from "sonner";
 import { Toaster } from "./components/ui/sonner";
 import Header from "./components/Header";
 import Hero from "./components/Hero";
@@ -12,22 +13,46 @@ import StaffPortal from "./components/StaffPortal";
 import Contact from "./components/Contact";
 import Footer from "./components/Footer";
 import useReveal from "./hooks/useReveal";
-import { loadBookings, loadBlocks } from "./mock";
+import { getCheckoutStatus } from "./api";
 
 function App() {
-  // shared booking/block state so Availability, Booking & Staff stay in sync
-  const [bookings, setBookings] = useState(() => loadBookings());
-  const [blocks, setBlocks] = useState(() => loadBlocks());
+  useReveal([]);
 
-  useReveal([bookings.length, blocks.length]);
-
+  // Handle return from Stripe Checkout (?session_id=...)
   useEffect(() => {
-    const onStorage = () => {
-      setBookings(loadBookings());
-      setBlocks(loadBlocks());
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("session_id");
+    if (!sessionId) return;
+
+    let attempts = 0;
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const data = await getCheckoutStatus(sessionId);
+        if (data.payment_status === "paid") {
+          toast.success("Payment successful — your booking is confirmed!", {
+            description: "A receipt is available to download in the booking section.",
+          });
+          window.history.replaceState({}, "", window.location.pathname + "#booking");
+          return;
+        }
+        if (data.status === "expired") {
+          toast.error("Payment session expired. Please try booking again.");
+          window.history.replaceState({}, "", window.location.pathname + "#booking");
+          return;
+        }
+        if (attempts < 6) {
+          toast.message("Confirming your payment...");
+          setTimeout(poll, 2000);
+        } else {
+          toast.message("Still processing. Check your email for confirmation.");
+        }
+      } catch (e) {
+        toast.error("Could not verify payment status.");
+      }
     };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    toast.message("Checking payment status...");
+    poll();
   }, []);
 
   return (
@@ -37,19 +62,10 @@ function App() {
         <Hero />
         <Services />
         <Coverage />
-        <Availability bookings={bookings} blocks={blocks} />
-        <BookingForm
-          bookings={bookings}
-          blocks={blocks}
-          setBookings={setBookings}
-        />
+        <Availability />
+        <BookingForm />
         <Policies />
-        <StaffPortal
-          bookings={bookings}
-          setBookings={setBookings}
-          blocks={blocks}
-          setBlocks={setBlocks}
-        />
+        <StaffPortal />
         <Contact />
       </main>
       <Footer />

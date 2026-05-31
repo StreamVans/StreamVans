@@ -1,88 +1,357 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Header
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from pydantic import BaseModel, Field, EmailStr
+from typing import List, Optional, Dict, Any
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import jwt
 
+from pricing import (
+    VAT_RATE, TIME_SLOTS, RESOURCES, CATEGORIES, PACKAGES,
+    find_package, compute_quote, slots_conflict,
+)
+from emergentintegrations.payments.stripe.checkout import (
+    StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
+)
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / ".env")
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
+mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db = client[os.environ["DB_NAME"]]
 
-# Create the main app without a prefix
-app = FastAPI()
+JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret")
+JWT_ALGO = "HS256"
+STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
+STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD", "StreamVans2026!")
+STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
 
-# Create a router with the /api prefix
+app = FastAPI(title="StreamVans Ltd API")
 api_router = APIRouter(prefix="/api")
+security = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
+def gen_booking_id():
+    d = datetime.now(timezone.utc)
+    rand = uuid.uuid4().hex[:4].upper()
+    return f"SV-{d.strftime('%Y%m%d')}-{rand}"
+
+
+# ---------------- Models ----------------
+class LoginInput(BaseModel):
+    email: str
+    password: str
+
+
+class QuoteInput(BaseModel):
+    category: str
+    packageId: str
+    fields: Dict[str, Any] = Field(default_factory=dict)
+
+
+class BookingInput(BaseModel):
+    customerName: str
+    email: EmailStr
+    phone: str
+    createdBy: str = "Customer online"
+    category: str
+    packageId: str
+    fields: Dict[str, Any] = Field(default_factory=dict)
+    bookingDate: str
+    timeSlot: str
+    pickup: str = ""
+    dropoff: str = ""
+    notes: str = ""
+    paymentChoice: str = "Pay online"
+    termsAccepted: bool = False
+    privacyAccepted: bool = False
+    insuranceAccepted: bool = False
+    accuracyAccepted: bool = False
+
+
+class StatusUpdate(BaseModel):
+    status: str
+
+
+class BlockInput(BaseModel):
+    resource: str
+    date: str
+    slot: str
+    note: str = ""
+
+
+class CheckoutInput(BaseModel):
+    bookingId: str
+    origin_url: str
+
+
+# ---------------- Auth helpers ----------------
+def create_token(email: str) -> str:
+    payload = {"sub": email, "role": "staff", "exp": datetime.now(timezone.utc) + timedelta(hours=12)}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+
+def require_staff(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)):
+    if not creds:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(creds.credentials, JWT_SECRET, algorithms=[JWT_ALGO])
+        if payload.get("role") != "staff":
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return payload
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+def clean(doc: dict) -> dict:
+    doc = dict(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+async def availability_for_resource(resource_id: str, date: str, slot: str) -> bool:
+    cursor = db.bookings.find({"resource": resource_id, "date": date, "status": {"$ne": "Cancelled"}})
+    async for b in cursor:
+        if slots_conflict(b["slot"], slot):
+            return False
+    cursor = db.blocks.find({"resource": resource_id, "date": date})
+    async for b in cursor:
+        if slots_conflict(b["slot"], slot):
+            return False
+    return True
+
+
+# ---------------- Routes ----------------
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "StreamVans Ltd API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api_router.get("/config")
+async def config():
+    return {"categories": CATEGORIES, "packages": PACKAGES, "resources": RESOURCES,
+            "timeSlots": TIME_SLOTS, "vatRate": VAT_RATE}
 
-# Include the router in the main app
+
+@api_router.post("/auth/staff/login")
+async def staff_login(data: LoginInput):
+    if data.email == STAFF_EMAIL and data.password == STAFF_PASSWORD:
+        return {"token": create_token(data.email), "email": data.email}
+    raise HTTPException(status_code=401, detail="Invalid credentials")
+
+
+@api_router.post("/quote")
+async def quote(data: QuoteInput):
+    pkg = find_package(data.category, data.packageId)
+    if not pkg:
+        raise HTTPException(status_code=400, detail="Invalid package")
+    return compute_quote(pkg, data.fields)
+
+
+@api_router.get("/availability")
+async def availability(date: str):
+    result = []
+    for r in RESOURCES:
+        free = []
+        for slot in TIME_SLOTS:
+            if await availability_for_resource(r["id"], date, slot):
+                free.append(slot)
+        result.append({**r, "freeSlots": free, "available": len(free) > 0})
+    return result
+
+
+@api_router.post("/bookings")
+async def create_booking(data: BookingInput):
+    pkg = find_package(data.category, data.packageId)
+    if not pkg:
+        raise HTTPException(status_code=400, detail="Invalid package")
+    if not (data.termsAccepted and data.privacyAccepted and data.insuranceAccepted and data.accuracyAccepted):
+        raise HTTPException(status_code=400, detail="All policies must be accepted")
+    if not await availability_for_resource(pkg["resource"], data.bookingDate, data.timeSlot):
+        raise HTTPException(status_code=409, detail="Resource not available for the selected date/slot")
+
+    q = compute_quote(pkg, data.fields)
+    booking = {
+        "id": gen_booking_id(),
+        "createdAt": now_iso(),
+        "customerName": data.customerName,
+        "email": data.email,
+        "phone": data.phone,
+        "createdBy": data.createdBy,
+        "category": data.category,
+        "packageId": data.packageId,
+        "package": pkg["name"],
+        "resource": pkg["resource"],
+        "date": data.bookingDate,
+        "slot": data.timeSlot,
+        "pickup": data.pickup,
+        "dropoff": data.dropoff,
+        "notes": data.notes,
+        "breakdown": q["breakdown"],
+        "subtotal": q["subtotal"],
+        "vat": q["vat"],
+        "total": q["total"],
+        "paymentChoice": data.paymentChoice,
+        "paymentStatus": "unpaid",
+        "status": "Awaiting Payment" if data.paymentChoice == "Pay online" else "Confirmed",
+    }
+    await db.bookings.insert_one(booking)
+    return clean(booking)
+
+
+@api_router.get("/bookings")
+async def list_bookings(_: dict = Depends(require_staff)):
+    docs = await db.bookings.find().sort("createdAt", -1).to_list(1000)
+    return [clean(d) for d in docs]
+
+
+@api_router.get("/bookings/{booking_id}")
+async def get_booking(booking_id: str):
+    doc = await db.bookings.find_one({"id": booking_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return clean(doc)
+
+
+@api_router.patch("/bookings/{booking_id}/status")
+async def update_status(booking_id: str, data: StatusUpdate, _: dict = Depends(require_staff)):
+    res = await db.bookings.update_one({"id": booking_id}, {"$set": {"status": data.status}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return {"ok": True}
+
+
+@api_router.post("/blocks")
+async def create_block(data: BlockInput, _: dict = Depends(require_staff)):
+    block = {"id": f"BLK-{uuid.uuid4().hex[:8]}", "createdAt": now_iso(),
+             "resource": data.resource, "date": data.date, "slot": data.slot,
+             "note": data.note or "Blocked by staff", "status": "Blocked"}
+    await db.blocks.insert_one(block)
+    return clean(block)
+
+
+@api_router.get("/blocks")
+async def list_blocks():
+    docs = await db.blocks.find().sort("createdAt", -1).to_list(1000)
+    return [clean(d) for d in docs]
+
+
+@api_router.delete("/blocks/{block_id}")
+async def delete_block(block_id: str, _: dict = Depends(require_staff)):
+    res = await db.blocks.delete_one({"id": block_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Block not found")
+    return {"ok": True}
+
+
+# ---------------- Payments ----------------
+def get_stripe(request: Request) -> StripeCheckout:
+    host_url = str(request.base_url)
+    webhook_url = f"{host_url}api/webhook/stripe"
+    return StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+
+
+@api_router.post("/payments/checkout/session")
+async def create_checkout(data: CheckoutInput, request: Request):
+    booking = await db.bookings.find_one({"id": data.bookingId})
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+
+    amount = float(booking["total"])  # server-side amount, never from frontend
+    origin = data.origin_url.rstrip("/")
+    success_url = f"{origin}/?session_id={{CHECKOUT_SESSION_ID}}#booking"
+    cancel_url = f"{origin}/#booking"
+    metadata = {"bookingId": booking["id"], "email": booking["email"]}
+
+    stripe_checkout = get_stripe(request)
+    req = CheckoutSessionRequest(amount=amount, currency="gbp",
+                                 success_url=success_url, cancel_url=cancel_url, metadata=metadata)
+    session: CheckoutSessionResponse = await stripe_checkout.create_checkout_session(req)
+
+    txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session.session_id,
+           "bookingId": booking["id"], "email": booking["email"], "amount": amount,
+           "currency": "gbp", "metadata": metadata, "payment_status": "initiated", "status": "open"}
+    await db.payment_transactions.insert_one(txn)
+    return {"url": session.url, "session_id": session.session_id}
+
+
+@api_router.get("/payments/checkout/status/{session_id}")
+async def checkout_status(session_id: str, request: Request):
+    txn = await db.payment_transactions.find_one({"session_id": session_id})
+    if not txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    stripe_checkout = get_stripe(request)
+    status: CheckoutStatusResponse = await stripe_checkout.get_checkout_status(session_id)
+
+    # Only update + flip booking once (idempotent)
+    already_paid = txn.get("payment_status") == "paid"
+    await db.payment_transactions.update_one(
+        {"session_id": session_id},
+        {"$set": {"payment_status": status.payment_status, "status": status.status, "updatedAt": now_iso()}},
+    )
+    if status.payment_status == "paid" and not already_paid:
+        await db.bookings.update_one(
+            {"id": txn["bookingId"]},
+            {"$set": {"paymentStatus": "paid", "status": "Confirmed"}},
+        )
+
+    return {"status": status.status, "payment_status": status.payment_status,
+            "amount_total": status.amount_total, "currency": status.currency}
+
+
+@api_router.post("/webhook/stripe")
+async def stripe_webhook(request: Request):
+    body = await request.body()
+    sig = request.headers.get("Stripe-Signature")
+    stripe_checkout = get_stripe(request)
+    try:
+        event = await stripe_checkout.handle_webhook(body, sig)
+    except Exception as e:
+        logger.error(f"Webhook error: {e}")
+        raise HTTPException(status_code=400, detail="Invalid webhook")
+
+    if event.session_id:
+        txn = await db.payment_transactions.find_one({"session_id": event.session_id})
+        if txn and txn.get("payment_status") != "paid":
+            await db.payment_transactions.update_one(
+                {"session_id": event.session_id},
+                {"$set": {"payment_status": event.payment_status, "updatedAt": now_iso()}},
+            )
+            if event.payment_status == "paid":
+                await db.bookings.update_one(
+                    {"id": txn["bookingId"]},
+                    {"$set": {"paymentStatus": "paid", "status": "Confirmed"}},
+                )
+    return {"received": True}
+
+
 app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

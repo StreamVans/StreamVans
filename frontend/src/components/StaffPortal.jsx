@@ -1,58 +1,70 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Lock, LogOut, Plus, Trash2, Ban, LayoutDashboard, ShieldAlert } from "lucide-react";
-import {
-  RESOURCES, TIME_SLOTS, STAFF_CREDENTIALS, gbp,
-  loadBlocks, saveBlocks, loadBookings, saveBookings,
-} from "../mock";
+import { Lock, LogOut, Plus, Trash2, Ban, LayoutDashboard, ShieldAlert, Loader2 } from "lucide-react";
+import { RESOURCES, TIME_SLOTS, STAFF_CREDENTIALS, gbp } from "../mock";
+import { staffLogin, listBookings, updateBookingStatus, listBlocks, createBlock, deleteBlock } from "../api";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
-export default function StaffPortal({ bookings, setBookings, blocks, setBlocks }) {
-  const [authed, setAuthed] = useState(false);
+export default function StaffPortal() {
+  const [token, setToken] = useState(null);
   const [creds, setCreds] = useState({ email: STAFF_CREDENTIALS.email, password: STAFF_CREDENTIALS.password });
   const [block, setBlock] = useState({ resource: RESOURCES[0].id, date: "", slot: TIME_SLOTS[0], note: "" });
+  const [bookings, setBookings] = useState([]);
+  const [blocks, setBlocks] = useState([]);
+  const [loading, setLoading] = useState(false);
 
-  const login = (e) => {
+  const refresh = useCallback(async (tk) => {
+    setLoading(true);
+    try {
+      const [bk, bl] = await Promise.all([listBookings(tk), listBlocks()]);
+      setBookings(bk);
+      setBlocks(bl);
+    } catch {
+      toast.error("Session expired. Please log in again.");
+      setToken(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { if (token) refresh(token); }, [token, refresh]);
+
+  const login = async (e) => {
     e.preventDefault();
-    if (creds.email === STAFF_CREDENTIALS.email && creds.password === STAFF_CREDENTIALS.password) {
-      setAuthed(true);
+    try {
+      const { token: tk } = await staffLogin(creds.email, creds.password);
+      setToken(tk);
       toast.success("Welcome back, StreamVans staff.");
-    } else {
+    } catch {
       toast.error("Invalid credentials. Use the demo login shown below.");
     }
   };
 
-  const addBlock = (e) => {
+  const addBlock = async (e) => {
     e.preventDefault();
     if (!block.date) return toast.error("Choose a date to block.");
-    const entry = {
-      id: `BLK-${Date.now()}`,
-      resource: block.resource,
-      date: block.date,
-      slot: block.slot,
-      note: block.note || "Blocked by staff",
-      status: "Blocked",
-    };
-    const next = [entry, ...loadBlocks()];
-    saveBlocks(next);
-    setBlocks(next);
-    setBlock((b) => ({ ...b, note: "" }));
-    toast.success("Vehicle / time slot blocked.");
+    try {
+      await createBlock(token, block);
+      setBlock((b) => ({ ...b, note: "" }));
+      toast.success("Vehicle / time slot blocked.");
+      refresh(token);
+    } catch {
+      toast.error("Could not add block.");
+    }
   };
 
-  const removeBlock = (id) => {
-    const next = loadBlocks().filter((b) => b.id !== id);
-    saveBlocks(next);
-    setBlocks(next);
-    toast.success("Block removed.");
+  const removeBlock = async (id) => {
+    try { await deleteBlock(token, id); toast.success("Block removed."); refresh(token); }
+    catch { toast.error("Could not remove block."); }
   };
 
-  const updateStatus = (id, status) => {
-    const next = loadBookings().map((b) => (b.id === id ? { ...b, status } : b));
-    saveBookings(next);
-    setBookings(next);
-    toast.success(`Booking ${id} → ${status}`);
+  const changeStatus = async (id, status) => {
+    try {
+      await updateBookingStatus(token, id, status);
+      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status } : b)));
+      toast.success(`Booking ${id} → ${status}`);
+    } catch { toast.error("Could not update status."); }
   };
 
   const resourceLabel = (rid) => RESOURCES.find((r) => r.id === rid)?.label || rid;
@@ -66,12 +78,12 @@ export default function StaffPortal({ bookings, setBookings, blocks, setBlocks }
             Staff login &amp; booking dashboard
           </h2>
           <p className="mt-4 text-ink/70">
-            Staff can view bookings, update statuses, block vehicles and check availability.
-            This is a front-end prototype; the live version will use secure server-side authentication.
+            Staff can view all bookings, update statuses, block vehicles and check availability.
+            Authentication is handled securely server-side with JWT.
           </p>
         </div>
 
-        {!authed ? (
+        {!token ? (
           <form onSubmit={login} className="reveal mt-8 max-w-md bg-white rounded-2xl border border-slate-100 shadow-card p-6 sm:p-8">
             <div className="flex items-center gap-2 text-navy">
               <Lock className="h-5 w-5 text-bright" />
@@ -94,13 +106,13 @@ export default function StaffPortal({ bookings, setBookings, blocks, setBlocks }
               <div className="flex items-center gap-2 text-navy">
                 <LayoutDashboard className="h-5 w-5 text-bright" />
                 <h3 className="font-heading font-bold text-xl">Bookings &amp; Vehicle Blocks</h3>
+                {loading && <Loader2 className="h-4 w-4 animate-spin text-bright" />}
               </div>
-              <button onClick={() => setAuthed(false)} className="inline-flex items-center gap-2 border border-slate-200 text-ink font-semibold px-4 py-2.5 rounded-lg hover:bg-slate-50 transition-colors">
+              <button onClick={() => setToken(null)} className="inline-flex items-center gap-2 border border-slate-200 text-ink font-semibold px-4 py-2.5 rounded-lg hover:bg-slate-50 transition-colors">
                 <LogOut className="h-4 w-4" /> Logout
               </button>
             </div>
 
-            {/* Stats */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               {[
                 { label: "Total Bookings", value: bookings.length },
@@ -115,7 +127,6 @@ export default function StaffPortal({ bookings, setBookings, blocks, setBlocks }
               ))}
             </div>
 
-            {/* Block form */}
             <form onSubmit={addBlock} className="bg-white rounded-2xl border border-slate-100 shadow-card p-6">
               <div className="flex items-center gap-2 text-navy mb-4">
                 <Ban className="h-5 w-5 text-bright" />
@@ -156,7 +167,6 @@ export default function StaffPortal({ bookings, setBookings, blocks, setBlocks }
               )}
             </form>
 
-            {/* Bookings table */}
             <div className="bg-white rounded-2xl border border-slate-100 shadow-card overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -183,7 +193,7 @@ export default function StaffPortal({ bookings, setBookings, blocks, setBlocks }
                             <span className={`text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap ${b.status === "Confirmed" ? "bg-emerald-50 text-emerald-700" : b.status === "Cancelled" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>{b.status}</span>
                           </td>
                           <td className="px-4 py-3">
-                            <select value={b.status} onChange={(e) => updateStatus(b.id, e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-bright">
+                            <select value={b.status} onChange={(e) => changeStatus(b.id, e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-bright">
                               <option>Awaiting Payment</option>
                               <option>Confirmed</option>
                               <option>Cancelled</option>
@@ -198,7 +208,7 @@ export default function StaffPortal({ bookings, setBookings, blocks, setBlocks }
             </div>
 
             <p className="flex items-center gap-2 text-xs text-ink/50">
-              <ShieldAlert className="h-4 w-4" /> Prototype data is stored in your browser. Connect a backend for secure, persistent, multi-device staff access.
+              <ShieldAlert className="h-4 w-4" /> Bookings &amp; blocks are stored securely in the database and synced across devices.
             </p>
           </div>
         )}

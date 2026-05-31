@@ -1,27 +1,38 @@
-import { useState, useMemo } from "react";
-import { ChevronLeft, ChevronRight, Check, X, CalendarDays } from "lucide-react";
-import { RESOURCES, TIME_SLOTS, isResourceAvailable } from "../mock";
+import { useState, useMemo, useEffect } from "react";
+import { ChevronLeft, ChevronRight, Check, X, CalendarDays, Loader2 } from "lucide-react";
+import { TIME_SLOTS } from "../mock";
+import { fetchAvailability } from "../api";
 
 const DOW = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const fmt = (d) => d.toISOString().slice(0, 10);
 
-export default function Availability({ bookings, blocks }) {
+export default function Availability() {
   const [selectedDate, setSelectedDate] = useState(todayStr());
+  const [availability, setAvailability] = useState([]);
+  const [loading, setLoading] = useState(false);
   const [viewMonth, setViewMonth] = useState(() => {
     const d = new Date();
     return { y: d.getFullYear(), m: d.getMonth() };
   });
 
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchAvailability(selectedDate)
+      .then((data) => { if (active) setAvailability(data); })
+      .catch(() => { if (active) setAvailability([]); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [selectedDate]);
+
   const monthName = new Date(viewMonth.y, viewMonth.m, 1).toLocaleDateString("en-GB", {
-    month: "long",
-    year: "numeric",
+    month: "long", year: "numeric",
   });
 
-  // Build calendar grid (Mon-first)
   const cells = useMemo(() => {
     const first = new Date(viewMonth.y, viewMonth.m, 1);
-    const startIdx = (first.getDay() + 6) % 7; // make Monday=0
+    const startIdx = (first.getDay() + 6) % 7;
     const daysInMonth = new Date(viewMonth.y, viewMonth.m + 1, 0).getDate();
     const arr = [];
     for (let i = 0; i < startIdx; i++) arr.push(null);
@@ -36,14 +47,6 @@ export default function Availability({ bookings, blocks }) {
     });
   };
 
-  // Availability per resource for the selected date (any slot free?)
-  const availability = RESOURCES.map((r) => {
-    const freeSlots = TIME_SLOTS.filter((slot) =>
-      isResourceAvailable(r.id, selectedDate, slot, bookings, blocks)
-    );
-    return { ...r, freeSlots, available: freeSlots.length > 0 };
-  });
-
   return (
     <section id="availability" className="py-20 sm:py-24 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-2 gap-12 items-start">
@@ -54,10 +57,9 @@ export default function Availability({ bookings, blocks }) {
           </h2>
           <p className="mt-4 text-ink/70 max-w-xl">
             Select a date to see whether each vehicle / service resource is free. Availability
-            updates instantly with new bookings and staff vehicle blocks.
+            updates live with new bookings and staff vehicle blocks.
           </p>
 
-          {/* Calendar */}
           <div className="mt-7 bg-white rounded-2xl border border-slate-100 shadow-card p-5 max-w-sm">
             <div className="flex items-center justify-between">
               <button onClick={() => shiftMonth(-1)} className="h-9 w-9 rounded-lg hover:bg-sky flex items-center justify-center text-brand transition-colors" aria-label="Previous month">
@@ -95,7 +97,6 @@ export default function Availability({ bookings, blocks }) {
           </div>
         </div>
 
-        {/* Availability list */}
         <div className="reveal bg-white rounded-2xl border border-slate-100 shadow-card p-6 sm:p-7">
           <div className="flex items-center gap-2 text-navy">
             <CalendarDays className="h-5 w-5 text-bright" />
@@ -103,27 +104,34 @@ export default function Availability({ bookings, blocks }) {
               {new Date(selectedDate + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             </h3>
           </div>
-          <div className="mt-5 space-y-2.5">
-            {availability.map((r) => (
-              <div key={r.id} className="flex items-center justify-between rounded-xl border border-slate-100 px-4 py-3">
-                <div>
-                  <div className="font-medium text-ink text-sm">{r.label}</div>
-                  <div className="text-xs text-ink/50">
-                    {r.available ? `${r.freeSlots.length} of ${TIME_SLOTS.length} slots free` : "Fully booked"}
+
+          {loading ? (
+            <div className="mt-8 flex items-center justify-center text-ink/50">
+              <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading availability...
+            </div>
+          ) : (
+            <div className="mt-5 space-y-2.5">
+              {availability.map((r) => (
+                <div key={r.id} className="flex items-center justify-between rounded-xl border border-slate-100 px-4 py-3">
+                  <div>
+                    <div className="font-medium text-ink text-sm">{r.label}</div>
+                    <div className="text-xs text-ink/50">
+                      {r.available ? `${r.freeSlots.length} of ${TIME_SLOTS.length} slots free` : "Fully booked"}
+                    </div>
                   </div>
+                  {r.available ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full">
+                      <Check className="h-3.5 w-3.5" /> Available
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 px-3 py-1.5 rounded-full">
+                      <X className="h-3.5 w-3.5" /> Booked
+                    </span>
+                  )}
                 </div>
-                {r.available ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full">
-                    <Check className="h-3.5 w-3.5" /> Available
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 bg-rose-50 px-3 py-1.5 rounded-full">
-                    <X className="h-3.5 w-3.5" /> Booked
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
           <a href="#booking" className="mt-6 w-full inline-flex items-center justify-center gap-2 bg-brand hover:bg-navy text-white font-semibold px-5 py-3.5 rounded-xl transition-colors">
             Book an available slot
           </a>
