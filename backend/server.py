@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Header
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -19,6 +19,7 @@ from pricing import (
 from emergentintegrations.payments.stripe.checkout import (
     StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
 )
+from emailer import send_booking_confirmation, send_payment_confirmation
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -175,7 +176,7 @@ async def availability(date: str):
 
 
 @api_router.post("/bookings")
-async def create_booking(data: BookingInput):
+async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
     pkg = find_package(data.category, data.packageId)
     if not pkg:
         raise HTTPException(status_code=400, detail="Invalid package")
@@ -210,6 +211,7 @@ async def create_booking(data: BookingInput):
         "status": "Awaiting Payment" if data.paymentChoice == "Pay online" else "Confirmed",
     }
     await db.bookings.insert_one(booking)
+    background_tasks.add_task(send_booking_confirmation, dict(booking))
     return clean(booking)
 
 
@@ -290,7 +292,7 @@ async def create_checkout(data: CheckoutInput, request: Request):
 
 
 @api_router.get("/payments/checkout/status/{session_id}")
-async def checkout_status(session_id: str, request: Request):
+async def checkout_status(session_id: str, request: Request, background_tasks: BackgroundTasks):
     txn = await db.payment_transactions.find_one({"session_id": session_id})
     if not txn:
         raise HTTPException(status_code=404, detail="Transaction not found")
@@ -309,6 +311,9 @@ async def checkout_status(session_id: str, request: Request):
             {"id": txn["bookingId"]},
             {"$set": {"paymentStatus": "paid", "status": "Confirmed"}},
         )
+        booking = await db.bookings.find_one({"id": txn["bookingId"]})
+        if booking:
+            background_tasks.add_task(send_payment_confirmation, clean(booking))
 
     return {"status": status.status, "payment_status": status.payment_status,
             "amount_total": status.amount_total, "currency": status.currency}
@@ -337,6 +342,12 @@ async def stripe_webhook(request: Request):
                     {"id": txn["bookingId"]},
                     {"$set": {"paymentStatus": "paid", "status": "Confirmed"}},
                 )
+                booking = await db.bookings.find_one({"id": txn["bookingId"]})
+                if booking:
+                    try:
+                        send_payment_confirmation(clean(booking))
+                    except Exception as e:  # noqa: BLE001
+                        logger.error(f"Payment email failed: {e}")
     return {"received": True}
 
 
