@@ -24,9 +24,19 @@ from emailer import send_booking_confirmation, send_payment_confirmation
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
+logger = logging.getLogger(__name__)
+
+# Defensive env reads: never crash at import-time if a var is momentarily
+# missing during container/orchestrator startup (prevents restart loops).
+mongo_url = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
+db_name = os.environ.get("DB_NAME", "streamvans")
+if not os.environ.get("MONGO_URL"):
+    logger.warning("MONGO_URL not set; falling back to localhost.")
+if not os.environ.get("DB_NAME"):
+    logger.warning("DB_NAME not set; falling back to 'streamvans'.")
+
+client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000)
+db = client[db_name]
 
 JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret")
 JWT_ALGO = "HS256"
@@ -37,7 +47,6 @@ STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
 app = FastAPI(title="StreamVans Ltd API")
 api_router = APIRouter(prefix="/api")
 security = HTTPBearer(auto_error=False)
-logger = logging.getLogger(__name__)
 
 
 def now_iso():
@@ -146,6 +155,12 @@ async def availability_for_resource(resource_id: str, date: str, slot: str) -> b
 @api_router.get("/")
 async def root():
     return {"message": "StreamVans Ltd API"}
+
+
+@api_router.get("/health")
+async def health():
+    # Lightweight liveness probe - no DB call so it always responds fast.
+    return {"status": "ok"}
 
 
 @api_router.get("/config")

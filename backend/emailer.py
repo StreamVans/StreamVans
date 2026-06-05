@@ -48,13 +48,16 @@ def _send(to_email, subject, html):
             html_content=html,
         )
         sg = SendGridAPIClient(SENDGRID_API_KEY)
+        sg.client.timeout = 10  # seconds - never let a hanging call pile up
         resp = sg.send(message)
         ok = resp.status_code in (200, 201, 202)
         if not ok:
-            logger.error("SendGrid non-2xx (%s) for %s", resp.status_code, to_email)
+            logger.warning("SendGrid non-2xx (%s) for %s - email skipped (non-blocking)", resp.status_code, to_email)
         return ok
     except Exception as e:  # noqa: BLE001
-        logger.error("SendGrid email failed for %s: %s", to_email, e)
+        # Non-blocking by design: a failed/unverified sender or network issue
+        # must never break booking/payment flows or crash the worker.
+        logger.warning("SendGrid email skipped for %s (non-blocking): %s", to_email, e)
         return False
 
 
