@@ -29,7 +29,9 @@ export default function Header() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between">
         <a href="#home" className="flex items-center gap-3 group">
-          <img src={BRAND.logo} alt="StreamVans Ltd" className="h-12 w-12 object-contain" />
+          <span className="h-12 w-12 rounded-xl bg-navy flex items-center justify-center shadow-card overflow-hidden">
+            <img src={BRAND.logo} alt="StreamVans Ltd logo" className="h-11 w-11 object-contain" />
+          </span>
           <div className="leading-tight">
             <div className="font-heading font-extrabold text-lg sm:text-xl text-navy">
               Stream<span className="text-bright">Vans</span>{" "}
