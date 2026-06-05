@@ -271,7 +271,7 @@ export default function BookingForm() {
                 <div className="mt-4 space-y-2 text-sm">
                   {quote.breakdown.length === 0 && <p className="text-ink/50">Add service details to see your quote.</p>}
                   {quote.breakdown.map((b, i) => (
-                    <div key={i} className="flex justify-between gap-3">
+                    <div key={`${b.label}-${i}`} className="flex justify-between gap-3">
                       <span className="text-ink/70">{b.label}</span>
                       <span className="font-medium text-ink whitespace-nowrap">{gbp(b.amount)}</span>
                     </div>

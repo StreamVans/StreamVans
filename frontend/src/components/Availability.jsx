@@ -75,14 +75,14 @@ export default function Availability() {
             </div>
             <div className="mt-1 grid grid-cols-7 gap-1">
               {cells.map((d, i) => {
-                if (!d) return <div key={i} />;
+                if (!d) return <div key={`empty-${i}`} />;
                 const ds = fmt(d);
                 const isSel = ds === selectedDate;
                 const isToday = ds === todayStr();
                 const isPast = ds < todayStr();
                 return (
                   <button
-                    key={i}
+                    key={ds}
                     onClick={() => !isPast && setSelectedDate(ds)}
                     disabled={isPast}
                     className={`aspect-square rounded-lg text-sm font-medium flex items-center justify-center transition-colors
