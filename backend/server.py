@@ -171,12 +171,26 @@ async def quote(data: QuoteInput):
 
 @api_router.get("/availability")
 async def availability(date: str):
+    # Fetch all bookings & blocks for the date once (2 queries total), then
+    # compute availability per resource/slot in memory (avoids N+1 queries).
+    bookings = await db.bookings.find(
+        {"date": date, "status": {"$ne": "Cancelled"}},
+        {"resource": 1, "slot": 1, "_id": 0},
+    ).to_list(1000)
+    blocks = await db.blocks.find(
+        {"date": date},
+        {"resource": 1, "slot": 1, "_id": 0},
+    ).to_list(1000)
+
+    taken = {}  # resource_id -> list of occupied slots
+    for entry in [*bookings, *blocks]:
+        taken.setdefault(entry["resource"], []).append(entry["slot"])
+
     result = []
     for r in RESOURCES:
-        free = []
-        for slot in TIME_SLOTS:
-            if await availability_for_resource(r["id"], date, slot):
-                free.append(slot)
+        occupied = taken.get(r["id"], [])
+        free = [slot for slot in TIME_SLOTS
+                if not any(slots_conflict(o, slot) for o in occupied)]
         result.append({**r, "freeSlots": free, "available": len(free) > 0})
     return result
 
