@@ -162,7 +162,7 @@ export const INSURANCE = [
   { title: "Logistics & Courier", items: ["Cargo insurance up to £15,000 per load", "Full Goods in Transit & Public Liability cover", "Enhanced cover for high-value items"] },
 ];
 
-export const STAFF_CREDENTIALS = { email: "staff@streamvans.com", password: "StreamVans2026!" };
+export const STAFF_LOGIN_HINT = "Use your StreamVans staff account credentials.";
 
 // ---------------- Pricing engine ----------------
 export function getPackages(category) {

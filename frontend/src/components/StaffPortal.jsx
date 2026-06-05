@@ -1,14 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import { Lock, LogOut, Plus, Trash2, Ban, LayoutDashboard, ShieldAlert, Loader2 } from "lucide-react";
-import { RESOURCES, TIME_SLOTS, STAFF_CREDENTIALS, gbp } from "../mock";
+import { RESOURCES, TIME_SLOTS, STAFF_LOGIN_HINT, gbp } from "../mock";
 import { staffLogin, listBookings, updateBookingStatus, listBlocks, createBlock, deleteBlock } from "../api";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
 export default function StaffPortal() {
   const [token, setToken] = useState(null);
-  const [creds, setCreds] = useState({ email: STAFF_CREDENTIALS.email, password: STAFF_CREDENTIALS.password });
+  const [creds, setCreds] = useState({ email: "", password: "" });
   const [block, setBlock] = useState({ resource: RESOURCES[0].id, date: "", slot: TIME_SLOTS[0], note: "" });
   const [bookings, setBookings] = useState([]);
   const [blocks, setBlocks] = useState([]);
@@ -91,14 +91,14 @@ export default function StaffPortal() {
             </div>
             <label className="mt-5 flex flex-col gap-1.5 text-sm font-medium text-ink">
               Staff Email
-              <input type="email" className="rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-bright focus:ring-2 focus:ring-bright/20" value={creds.email} onChange={(e) => setCreds((c) => ({ ...c, email: e.target.value }))} />
+              <input type="email" required placeholder="you@streamvans.com" className="rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-bright focus:ring-2 focus:ring-bright/20" value={creds.email} onChange={(e) => setCreds((c) => ({ ...c, email: e.target.value }))} />
             </label>
             <label className="mt-4 flex flex-col gap-1.5 text-sm font-medium text-ink">
               Password
-              <input type="password" className="rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-bright focus:ring-2 focus:ring-bright/20" value={creds.password} onChange={(e) => setCreds((c) => ({ ...c, password: e.target.value }))} />
+              <input type="password" required placeholder="Enter your password" className="rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-bright focus:ring-2 focus:ring-bright/20" value={creds.password} onChange={(e) => setCreds((c) => ({ ...c, password: e.target.value }))} />
             </label>
             <button type="submit" className="mt-6 w-full bg-brand hover:bg-navy text-white font-semibold px-5 py-3 rounded-xl transition-colors">Login</button>
-            <p className="mt-3 text-xs text-ink/50">Demo login: {STAFF_CREDENTIALS.email} / {STAFF_CREDENTIALS.password}</p>
+            <p className="mt-3 text-xs text-ink/50">{STAFF_LOGIN_HINT}</p>
           </form>
         ) : (
           <div className="reveal mt-8 space-y-7">

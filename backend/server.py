@@ -125,11 +125,17 @@ def clean(doc: dict) -> dict:
 
 
 async def availability_for_resource(resource_id: str, date: str, slot: str) -> bool:
-    cursor = db.bookings.find({"resource": resource_id, "date": date, "status": {"$ne": "Cancelled"}})
+    cursor = db.bookings.find(
+        {"resource": resource_id, "date": date, "status": {"$ne": "Cancelled"}},
+        {"slot": 1, "_id": 0},
+    )
     async for b in cursor:
         if slots_conflict(b["slot"], slot):
             return False
-    cursor = db.blocks.find({"resource": resource_id, "date": date})
+    cursor = db.blocks.find(
+        {"resource": resource_id, "date": date},
+        {"slot": 1, "_id": 0},
+    )
     async for b in cursor:
         if slots_conflict(b["slot"], slot):
             return False
@@ -217,7 +223,10 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
 
 @api_router.get("/bookings")
 async def list_bookings(_: dict = Depends(require_staff)):
-    docs = await db.bookings.find().sort("createdAt", -1).to_list(1000)
+    projection = {"_id": 0, "id": 1, "date": 1, "slot": 1, "package": 1,
+                  "customerName": 1, "email": 1, "phone": 1, "total": 1,
+                  "status": 1, "paymentStatus": 1, "category": 1, "createdAt": 1}
+    docs = await db.bookings.find({}, projection).sort("createdAt", -1).to_list(1000)
     return [clean(d) for d in docs]
 
 
@@ -248,7 +257,8 @@ async def create_block(data: BlockInput, _: dict = Depends(require_staff)):
 
 @api_router.get("/blocks")
 async def list_blocks():
-    docs = await db.blocks.find().sort("createdAt", -1).to_list(1000)
+    projection = {"_id": 0, "id": 1, "resource": 1, "date": 1, "slot": 1, "note": 1, "createdAt": 1}
+    docs = await db.blocks.find({}, projection).sort("createdAt", -1).to_list(1000)
     return [clean(d) for d in docs]
 
 
