@@ -123,6 +123,31 @@ export const SERVICE_CARDS = [
   },
 ];
 
+export const SPECIALIST_SERVICES = [
+  {
+    icon: "Truck",
+    title: "Vehicle Transportation",
+    desc: "Car transport and vehicle collection & delivery across Scotland and the UK — auction collections, dealer deliveries and long-distance car transport.",
+    points: [
+      "Car transport Scotland & UK-wide",
+      "Auction & dealer vehicle delivery",
+      "Vehicle collection and delivery service",
+    ],
+  },
+  {
+    icon: "GraduationCap",
+    title: "Driving School Car Rental",
+    desc: "Manual and automatic driving school car rental for instructors and learner drivers, including dual-control options and driving test car hire.",
+    points: [
+      "Manual & automatic driving school cars",
+      "Dual-control car hire for instructors",
+      "Learner driver & driving test car rental",
+    ],
+  },
+];
+
+export const AREAS = ["Dundee", "Perth", "Edinburgh", "Glasgow", "Aberdeen", "Fife"];
+
 export const POLICIES = [
   { title: "Booking Terms & Conditions", body: "All bookings are subject to availability, accurate customer information, payment confirmation, access conditions, parking availability and service suitability. StreamVans Ltd may refuse or reschedule jobs where safety, legality, vehicle capacity or access conditions are unsuitable." },
   { title: "Cancellation & Refund Policy", body: "Customers should give as much notice as possible. Free date changes subject to availability; cancellation charges may apply within 48 hours; no-show or incorrect details may be chargeable. Deposit and refund rules confirmed at booking." },

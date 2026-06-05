@@ -1,5 +1,5 @@
 import { MapPin, Truck, Clock } from "lucide-react";
-import { BRAND } from "../mock";
+import { BRAND, AREAS } from "../mock";
 
 const STATS = [
   { icon: Truck, value: "8", label: "Vehicles in fleet" },
@@ -35,6 +35,17 @@ export default function Coverage() {
           <div className="mt-8 rounded-xl bg-bright/10 border border-bright/20 px-5 py-4 text-sm text-ink/80">
             <strong className="text-brand">Launch Offer:</strong> 10% off your first booking — quote
             “PRICE LIST”. Plus, book a monthly rental and get the first week at 50% off.
+          </div>
+
+          <div className="mt-7">
+            <p className="text-xs font-semibold uppercase tracking-wider text-ink/50">Areas we cover</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {AREAS.map((a) => (
+                <span key={a} className="inline-flex items-center gap-1.5 bg-white border border-slate-100 shadow-card text-sm font-medium text-navy px-3.5 py-1.5 rounded-full">
+                  <MapPin className="h-3.5 w-3.5 text-bright" /> {a}
+                </span>
+              ))}
+            </div>
           </div>
         </div>
 
