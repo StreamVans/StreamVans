@@ -1,9 +1,9 @@
 /* eslint-disable */
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Lock, LogOut, Plus, Trash2, Ban, LayoutDashboard, ShieldAlert, Loader2 } from "lucide-react";
+import { Lock, LogOut, Plus, Trash2, Ban, LayoutDashboard, ShieldAlert, Loader2, CalendarCheck, Send } from "lucide-react";
 import { RESOURCES, TIME_SLOTS, STAFF_LOGIN_HINT, gbp } from "../mock";
-import { staffLogin, listBookings, updateBookingStatus, listBlocks, createBlock, deleteBlock } from "../api";
+import { staffLogin, listBookings, updateBookingStatus, listBlocks, createBlock, deleteBlock, resendConfirmation } from "../api";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -14,6 +14,7 @@ export default function StaffPortal() {
   const [bookings, setBookings] = useState([]);
   const [blocks, setBlocks] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [resendingId, setResendingId] = useState(null);
 
   const refresh = useCallback(async (tk) => {
     setLoading(true);
@@ -69,6 +70,20 @@ export default function StaffPortal() {
   };
 
   const resourceLabel = (rid) => RESOURCES.find((r) => r.id === rid)?.label || rid;
+
+  const resend = async (id) => {
+    setResendingId(id);
+    try {
+      await resendConfirmation(token, id);
+      toast.success(`Confirmation email re-sent for ${id}.`);
+    } catch {
+      toast.error("Could not resend confirmation.");
+    } finally {
+      setResendingId(null);
+    }
+  };
+
+  const todays = bookings.filter((b) => b.date === todayStr());
 
   return (
     <section id="staff" className="py-20 sm:py-24 bg-white">
@@ -126,6 +141,41 @@ export default function StaffPortal() {
                   <div className="text-xs text-ink/60 mt-0.5">{s.label}</div>
                 </div>
               ))}
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-100 shadow-card p-6" data-testid="todays-bookings-widget">
+              <div className="flex items-center gap-2 text-navy mb-4">
+                <CalendarCheck className="h-5 w-5 text-bright" />
+                <h4 className="font-heading font-semibold">Today&rsquo;s Bookings &mdash; {todayStr()}</h4>
+                <span className="ml-auto text-xs font-semibold bg-sky text-brand px-2.5 py-1 rounded-full" data-testid="todays-bookings-count">{todays.length}</span>
+              </div>
+              {todays.length === 0 ? (
+                <p className="text-sm text-ink/50">No bookings scheduled for today.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {todays.map((b) => (
+                    <li key={b.id} className="flex items-center justify-between gap-3 py-3 flex-wrap" data-testid={`today-booking-${b.id}`}>
+                      <div className="min-w-0">
+                        <div className="font-medium text-ink text-sm truncate">
+                          {b.customerName} <span className="text-brand font-semibold">&middot; {b.id}</span>
+                        </div>
+                        <div className="text-xs text-ink/60 mt-0.5">
+                          {b.slot.split(" ")[0]} &bull; {b.package} &bull; {gbp(b.total)} &bull; {b.status}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => resend(b.id)}
+                        disabled={resendingId === b.id}
+                        data-testid={`resend-confirmation-${b.id}`}
+                        className="inline-flex items-center gap-2 bg-brand hover:bg-navy disabled:opacity-60 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition-colors"
+                      >
+                        {resendingId === b.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                        Resend confirmation
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <form onSubmit={addBlock} className="bg-white rounded-2xl border border-slate-100 shadow-card p-6">

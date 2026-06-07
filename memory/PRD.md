@@ -18,7 +18,16 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
-### 2026-06-07
+### 2026-06-07 (b)
+- Added homepage "Meet Our Director" section (between Why Choose Us and Fleet/Reviews) —
+  `components/home/MeetDirector.jsx`, data in `content.js` (DIRECTOR). Director photo extracted
+  from the user-uploaded .mov (clean 0.4s frame) → `/app/frontend/public/director.jpg`.
+- Added owner "Today's Bookings" widget to the Staff Portal with one-click **Resend confirmation**
+  per booking. New endpoint `POST /api/bookings/{id}/resend-confirmation` (staff auth) re-sends the
+  booking (and payment, if paid) confirmation email. `api.resendConfirmation` + StaffPortal widget.
+  Verified: resend returns {ok:true} and UI toast confirms.
+
+### 2026-06-07 (a)
 - Updated company details across Footer, Contact, content.js (company no, reg + trading address, 2nd WhatsApp).
 - Rebuilt BookingForm into a 7-step wizard (Service → Details → Date/Time → Your Info → Review →
   Payment → Confirmation) with stepper, per-step validation, persistent live quote sidebar, data-testids.

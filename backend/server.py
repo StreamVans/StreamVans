@@ -352,6 +352,17 @@ async def get_booking(booking_id: str):
     return clean(doc)
 
 
+@api_router.post("/bookings/{booking_id}/resend-confirmation")
+async def resend_confirmation(booking_id: str, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
+    booking = await db.bookings.find_one({"id": booking_id})
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    background_tasks.add_task(send_booking_confirmation, clean(booking))
+    if booking.get("paymentStatus") == "paid":
+        background_tasks.add_task(send_payment_confirmation, clean(booking))
+    return {"ok": True}
+
+
 @api_router.patch("/bookings/{booking_id}/status")
 async def update_status(booking_id: str, data: StatusUpdate, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
     res = await db.bookings.update_one({"id": booking_id}, {"$set": {"status": data.status}})

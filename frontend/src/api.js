@@ -41,6 +41,9 @@ export const listBookings = (token) =>
 export const updateBookingStatus = (token, id, status) =>
   http.patch(`/bookings/${id}/status`, { status }, authCfg(token)).then((r) => r.data);
 
+export const resendConfirmation = (token, id) =>
+  http.post(`/bookings/${id}/resend-confirmation`, {}, authCfg(token)).then((r) => r.data);
+
 export const listBlocks = () => http.get("/blocks").then((r) => r.data);
 
 export const createBlock = (token, payload) =>
