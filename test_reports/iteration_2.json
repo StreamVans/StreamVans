@@ -1,0 +1,28 @@
+{
+  "summary": "Frontend regression test after large refactor (BookingForm.jsx split into /components/booking/*, StaffPortal.jsx split into /components/staff/*, Hero restructured). All 8 review checks pass. Booking wizard works end-to-end (rem-1man → £120.00, rent-transit Daily → £88.80), validation toasts gate steps 2/4/6, payment+agreement gating works, confirmation reference + receipt + 'Make another booking' all render. Staff portal logs in with the seeded creds, shows StatsCards (4 total / 1 confirmed / 1 awaiting / blocks), Today's Bookings widget (count 0 + empty-state msg — acceptable per spec), BlockManager (add/remove future block works), and full BookingsTable. Status dropdown change for SV-20260607-F1CC → Cancelled reflected in row badge and emits success toast.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Staff Portal", "issues": ["After a staff action (status change, block add/remove) the page sometimes appears scrolled back to top in screenshots — purely cosmetic, the dashboard is intact and re-rendered correctly when scrolled into view."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/test_reports/iteration_2.json"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "BookingForm.jsx has /* eslint-disable */ at the top — fine for the orchestrator but consider tightening lints in the new child components.",
+    "Stats card 'Active Blocks' shows 1 while BlockManager chips listed 3 entries (2 historical Morning + the just-added one). If 'Active' means 'future + present', that's correct; otherwise the label may mislead. Not a regression — pre-existing.",
+    "BookingsTable shows only Awaiting Payment / Confirmed / Cancelled in the status dropdown but the badge styles also cover 'Confirmed/Cancelled/other' — verified consistent."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped per request)", "frontend": "100%"},
+  "test_credentials": "Staff: staff@streamvans.com / StreamVans2026! (from /app/memory/test_credentials.md) — verified working.",
+  "seed_data_creation": "Created one booking SV-20260607-F1CC (1 Man + Transit Van, 2026-06-14, Morning, Bank transfer, customer 'Test User TEST_') and a Transit Van block for 2026-06-28 Morning then removed it. Final state: status of SV-20260607-F1CC was changed to Cancelled by the status-dropdown test.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All testIDs from the review request exist and resolve. The bookings list on the staff dashboard needs ~2-4s after login for the API round trip to populate — first selector lookup may return 0 rows; always wait_for_timeout(3000+) after the widget mounts before querying status-select-<id>. Stripe is LIVE — only validate that 'Pay Online' button is reachable when paymentChoice='Pay online'; do not click through to a real card.",
+  "rca of the issue": "No bugs found in this iteration."
+}

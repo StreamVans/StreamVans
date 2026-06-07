@@ -5,6 +5,7 @@
 
 export const IMAGES = {
   heroVan: "https://images.unsplash.com/photo-1633804305751-1d6ee641847f?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600",
+  heroCarVan: "/fleet/hero-car-van.jpg",
   transitVan: "/fleet/transit-van.jpg",
   transitVan2: "https://images.unsplash.com/photo-1628132259303-c72f8e20136e?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
   lutonVan: "/fleet/luton-van.jpg",
