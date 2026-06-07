@@ -12,7 +12,7 @@ export default function Testimonials() {
           {TESTIMONIALS.map((t, i) => (
             <figure key={t.name} className="reveal bg-white rounded-2xl border border-slate-100 shadow-card p-6 flex flex-col" style={{ transitionDelay: `${i * 60}ms` }}>
               <div className="flex gap-0.5 text-amber-400">
-                {Array.from({ length: t.rating }).map((_, idx) => (<Star key={idx} className="h-4 w-4 fill-amber-400" />))}
+                {Array.from({ length: t.rating }).map((_, idx) => (<Star key={`${t.name}-star-${idx}`} className="h-4 w-4 fill-amber-400" />))}
               </div>
               <blockquote className="mt-3 text-sm text-ink/80 flex-1">“{t.text}”</blockquote>
               <figcaption className="mt-4 pt-4 border-t border-slate-100">

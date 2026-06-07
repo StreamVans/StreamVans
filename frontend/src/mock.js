@@ -174,95 +174,88 @@ export function findPackage(category, packageId) {
 }
 
 // returns { subtotal, breakdown: [{label, amount}] }
+// Pricing per package type is delegated to small pure helpers (PRICERS) so the
+// public computeQuote stays flat. Must mirror backend pricing.py exactly.
+function rentalDaysForPeriod(period, qty) {
+  if (period === "Weekly") return qty * 7;
+  if (period === "Monthly") return qty * 30;
+  return qty; // Daily
+}
+
+function priceRental(pkg, f) {
+  const period = f.rentalPeriod || "Daily";
+  const qty = Math.max(1, parseInt(f.quantity || 1, 10));
+  const items = [{ label: `${pkg.name} — ${period} × ${qty}`, amount: pkg.rates[period] * qty }];
+  if (f.excessWaiver) {
+    const days = rentalDaysForPeriod(period, qty);
+    items.push({ label: `Excess waiver (£12/day × ${days})`, amount: 12 * days });
+  }
+  if (period === "Daily" && f.extraMiles) {
+    const miles = Math.max(0, parseInt(f.extraMiles, 10) || 0);
+    const cost = +(miles * 0.25).toFixed(2);
+    if (cost > 0) items.push({ label: `Extra miles (${miles} × £0.25)`, amount: cost });
+  }
+  return items;
+}
+
+function priceHourly(pkg, f) {
+  const hours = Math.max(pkg.minHours, parseInt(f.hours || pkg.minHours, 10));
+  return [{ label: `${pkg.name} — ${hours} hrs × £${pkg.hourly}`, amount: pkg.hourly * hours }];
+}
+
+function priceFixed(pkg) {
+  return [{ label: pkg.name, amount: pkg.fixed }];
+}
+
+function pricePerMile(pkg, f) {
+  const miles = Math.max(0, parseInt(f.miles || 0, 10));
+  const calc = +(miles * pkg.perMile).toFixed(2);
+  const minCharge = pkg.minCharge || 0;
+  const charged = Math.max(calc, minCharge);
+  const suffix = calc < minCharge ? ` (min £${pkg.minCharge})` : "";
+  return [{ label: `${pkg.name} — ${miles} mi × £${pkg.perMile}${suffix}`, amount: charged }];
+}
+
+function pricePerMileDrops(pkg, f) {
+  const miles = Math.max(0, parseInt(f.miles || 0, 10));
+  const items = [{ label: `${pkg.name} — ${miles} mi × £${pkg.perMile}`, amount: +(miles * pkg.perMile).toFixed(2) }];
+  const drops = Math.max(0, parseInt(f.extraDrops || 0, 10));
+  if (drops > 0) items.push({ label: `Extra drops (${drops} × £${pkg.perDrop})`, amount: drops * pkg.perDrop });
+  return items;
+}
+
+function priceDaily(pkg, f) {
+  const days = Math.max(1, parseInt(f.days || 1, 10));
+  return [{ label: `${pkg.name} — ${days} day(s) × £${pkg.daily}`, amount: pkg.daily * days }];
+}
+
+function priceContract(pkg, f) {
+  const months = Math.max(3, parseInt(f.months || 3, 10));
+  return [{ label: `${pkg.name} — ${months} month(s) × £${pkg.monthly}`, amount: pkg.monthly * months }];
+}
+
+function priceStairs(f) {
+  const flights = Math.max(0, parseInt(f.stairs || 0, 10));
+  return flights > 0 ? [{ label: `Stairs (${flights} flight(s) × £25)`, amount: flights * 25 }] : [];
+}
+
+const PRICERS = {
+  rental: priceRental,
+  hourly: priceHourly,
+  fixed: priceFixed,
+  perMile: pricePerMile,
+  perMileDrops: pricePerMileDrops,
+  daily: priceDaily,
+  contract: priceContract,
+};
+
 export function computeQuote(pkg, fields) {
   if (!pkg) return { subtotal: 0, breakdown: [] };
   const f = fields || {};
-  const breakdown = [];
-  let subtotal = 0;
-
-  switch (pkg.type) {
-    case "rental": {
-      const period = f.rentalPeriod || "Daily";
-      const qty = Math.max(1, parseInt(f.quantity || 1, 10));
-      const rate = pkg.rates[period];
-      const base = rate * qty;
-      subtotal += base;
-      breakdown.push({ label: `${pkg.name} — ${period} × ${qty}`, amount: base });
-      if (f.excessWaiver) {
-        const days = period === "Daily" ? qty : period === "Weekly" ? qty * 7 : qty * 30;
-        const waiver = 12 * days;
-        subtotal += waiver;
-        breakdown.push({ label: `Excess waiver (£12/day × ${days})`, amount: waiver });
-      }
-      if (period === "Daily" && f.extraMiles) {
-        const miles = Math.max(0, parseInt(f.extraMiles, 10) || 0);
-        const cost = +(miles * 0.25).toFixed(2);
-        if (cost > 0) { subtotal += cost; breakdown.push({ label: `Extra miles (${miles} × £0.25)`, amount: cost }); }
-      }
-      break;
-    }
-    case "hourly": {
-      const hours = Math.max(pkg.minHours, parseInt(f.hours || pkg.minHours, 10));
-      const base = pkg.hourly * hours;
-      subtotal += base;
-      breakdown.push({ label: `${pkg.name} — ${hours} hrs × £${pkg.hourly}`, amount: base });
-      break;
-    }
-    case "fixed": {
-      subtotal += pkg.fixed;
-      breakdown.push({ label: pkg.name, amount: pkg.fixed });
-      break;
-    }
-    case "perMile": {
-      const miles = Math.max(0, parseInt(f.miles || 0, 10));
-      const calc = +(miles * pkg.perMile).toFixed(2);
-      const charged = Math.max(calc, pkg.minCharge || 0);
-      subtotal += charged;
-      breakdown.push({ label: `${pkg.name} — ${miles} mi × £${pkg.perMile}${calc < (pkg.minCharge||0) ? ` (min £${pkg.minCharge})` : ""}`, amount: charged });
-      break;
-    }
-    case "perMileDrops": {
-      const miles = Math.max(0, parseInt(f.miles || 0, 10));
-      const drops = Math.max(0, parseInt(f.extraDrops || 0, 10));
-      const mileCost = +(miles * pkg.perMile).toFixed(2);
-      subtotal += mileCost;
-      breakdown.push({ label: `${pkg.name} — ${miles} mi × £${pkg.perMile}`, amount: mileCost });
-      if (drops > 0) {
-        const dropCost = drops * pkg.perDrop;
-        subtotal += dropCost;
-        breakdown.push({ label: `Extra drops (${drops} × £${pkg.perDrop})`, amount: dropCost });
-      }
-      break;
-    }
-    case "daily": {
-      const days = Math.max(1, parseInt(f.days || 1, 10));
-      const base = pkg.daily * days;
-      subtotal += base;
-      breakdown.push({ label: `${pkg.name} — ${days} day(s) × £${pkg.daily}`, amount: base });
-      break;
-    }
-    case "contract": {
-      const months = Math.max(3, parseInt(f.months || 3, 10));
-      const base = pkg.monthly * months;
-      subtotal += base;
-      breakdown.push({ label: `${pkg.name} — ${months} month(s) × £${pkg.monthly}`, amount: base });
-      break;
-    }
-    default:
-      break;
-  }
-
-  // Stairs add-on (removals)
-  if (f.stairs) {
-    const flights = Math.max(0, parseInt(f.stairs, 10) || 0);
-    if (flights > 0) {
-      const cost = flights * 25;
-      subtotal += cost;
-      breakdown.push({ label: `Stairs (${flights} flight(s) × £25)`, amount: cost });
-    }
-  }
-
-  return { subtotal: +subtotal.toFixed(2), breakdown };
+  const pricer = PRICERS[pkg.type];
+  const breakdown = [...(pricer ? pricer(pkg, f) : []), ...priceStairs(f)];
+  const subtotal = +breakdown.reduce((sum, item) => sum + item.amount, 0).toFixed(2);
+  return { subtotal, breakdown };
 }
 
 export const gbp = (n) => `£${Number(n || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -31,7 +31,7 @@ export default function MeetDirector() {
               <BadgeCheck className="h-4.5 w-4.5" /> {DIRECTOR.role}
             </p>
             <div className="mt-5 space-y-4 text-ink/75 text-sm sm:text-base leading-relaxed">
-              {DIRECTOR.bio.map((p, i) => (<p key={i}>{p}</p>))}
+              {DIRECTOR.bio.map((p) => (<p key={p.slice(0, 32)}>{p}</p>))}
             </div>
             <figure className="mt-7 rounded-2xl bg-navy text-white p-6 sm:p-7 relative overflow-hidden">
               <div className="absolute -top-6 -right-4 opacity-10"><Quote className="h-28 w-28" /></div>

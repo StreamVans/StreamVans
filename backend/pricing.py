@@ -71,77 +71,96 @@ def _int(v, default=0):
         return default
 
 
+def _rental_days_for_period(period, qty):
+    if period == "Weekly":
+        return qty * 7
+    if period == "Monthly":
+        return qty * 30
+    return qty  # Daily
+
+
+def _price_rental(pkg, f):
+    period = f.get("rentalPeriod") or "Daily"
+    qty = max(1, _int(f.get("quantity"), 1))
+    items = [{"label": f"{pkg['name']} \u2014 {period} \u00d7 {qty}", "amount": pkg["rates"].get(period, 0) * qty}]
+    if f.get("excessWaiver"):
+        days = _rental_days_for_period(period, qty)
+        items.append({"label": f"Excess waiver (\u00a312/day \u00d7 {days})", "amount": 12 * days})
+    if period == "Daily" and f.get("extraMiles"):
+        miles = max(0, _int(f.get("extraMiles")))
+        cost = round(miles * 0.25, 2)
+        if cost > 0:
+            items.append({"label": f"Extra miles ({miles} \u00d7 \u00a30.25)", "amount": cost})
+    return items
+
+
+def _price_hourly(pkg, f):
+    hours = max(pkg["minHours"], _int(f.get("hours"), pkg["minHours"]))
+    return [{"label": f"{pkg['name']} \u2014 {hours} hrs \u00d7 \u00a3{pkg['hourly']}", "amount": pkg["hourly"] * hours}]
+
+
+def _price_fixed(pkg, f):
+    return [{"label": pkg["name"], "amount": pkg["fixed"]}]
+
+
+def _price_per_mile(pkg, f):
+    miles = max(0, _int(f.get("miles")))
+    calc = round(miles * pkg["perMile"], 2)
+    min_charge = pkg.get("minCharge", 0)
+    charged = max(calc, min_charge)
+    suffix = f" (min \u00a3{min_charge})" if calc < min_charge else ""
+    return [{"label": f"{pkg['name']} \u2014 {miles} mi \u00d7 \u00a3{pkg['perMile']}{suffix}", "amount": charged}]
+
+
+def _price_per_mile_drops(pkg, f):
+    miles = max(0, _int(f.get("miles")))
+    items = [{"label": f"{pkg['name']} \u2014 {miles} mi \u00d7 \u00a3{pkg['perMile']}", "amount": round(miles * pkg["perMile"], 2)}]
+    drops = max(0, _int(f.get("extraDrops")))
+    if drops > 0:
+        items.append({"label": f"Extra drops ({drops} \u00d7 \u00a3{pkg['perDrop']})", "amount": drops * pkg["perDrop"]})
+    return items
+
+
+def _price_daily(pkg, f):
+    days = max(1, _int(f.get("days"), 1))
+    return [{"label": f"{pkg['name']} \u2014 {days} day(s) \u00d7 \u00a3{pkg['daily']}", "amount": pkg["daily"] * days}]
+
+
+def _price_contract(pkg, f):
+    months = max(3, _int(f.get("months"), 3))
+    return [{"label": f"{pkg['name']} \u2014 {months} month(s) \u00d7 \u00a3{pkg['monthly']}", "amount": pkg["monthly"] * months}]
+
+
+def _price_stairs(f):
+    flights = max(0, _int(f.get("stairs")))
+    if flights > 0:
+        return [{"label": f"Stairs ({flights} flight(s) \u00d7 \u00a325)", "amount": flights * 25}]
+    return []
+
+
+_PRICERS = {
+    "rental": _price_rental,
+    "hourly": _price_hourly,
+    "fixed": _price_fixed,
+    "perMile": _price_per_mile,
+    "perMileDrops": _price_per_mile_drops,
+    "daily": _price_daily,
+    "contract": _price_contract,
+}
+
+
 def compute_quote(pkg, fields):
-    """Return dict {subtotal, vat, total, breakdown:[{label,amount}]}."""
+    """Return dict {subtotal, vat, total, breakdown:[{label,amount}]}.
+
+    Pricing per package type is delegated to a small pure helper (see _PRICERS),
+    keeping this function flat and easy to test.
+    """
     if not pkg:
         return {"subtotal": 0.0, "vat": 0.0, "total": 0.0, "breakdown": []}
     f = fields or {}
-    breakdown = []
-    subtotal = 0.0
-    t = pkg["type"]
-
-    if t == "rental":
-        period = f.get("rentalPeriod") or "Daily"
-        qty = max(1, _int(f.get("quantity"), 1))
-        rate = pkg["rates"].get(period, 0)
-        base = rate * qty
-        subtotal += base
-        breakdown.append({"label": f"{pkg['name']} \u2014 {period} \u00d7 {qty}", "amount": base})
-        if f.get("excessWaiver"):
-            days = qty if period == "Daily" else qty * 7 if period == "Weekly" else qty * 30
-            waiver = 12 * days
-            subtotal += waiver
-            breakdown.append({"label": f"Excess waiver (\u00a312/day \u00d7 {days})", "amount": waiver})
-        if period == "Daily" and f.get("extraMiles"):
-            miles = max(0, _int(f.get("extraMiles")))
-            cost = round(miles * 0.25, 2)
-            if cost > 0:
-                subtotal += cost
-                breakdown.append({"label": f"Extra miles ({miles} \u00d7 \u00a30.25)", "amount": cost})
-    elif t == "hourly":
-        hours = max(pkg["minHours"], _int(f.get("hours"), pkg["minHours"]))
-        base = pkg["hourly"] * hours
-        subtotal += base
-        breakdown.append({"label": f"{pkg['name']} \u2014 {hours} hrs \u00d7 \u00a3{pkg['hourly']}", "amount": base})
-    elif t == "fixed":
-        subtotal += pkg["fixed"]
-        breakdown.append({"label": pkg["name"], "amount": pkg["fixed"]})
-    elif t == "perMile":
-        miles = max(0, _int(f.get("miles")))
-        calc = round(miles * pkg["perMile"], 2)
-        charged = max(calc, pkg.get("minCharge", 0))
-        subtotal += charged
-        suffix = f" (min \u00a3{pkg['minCharge']})" if calc < pkg.get("minCharge", 0) else ""
-        breakdown.append({"label": f"{pkg['name']} \u2014 {miles} mi \u00d7 \u00a3{pkg['perMile']}{suffix}", "amount": charged})
-    elif t == "perMileDrops":
-        miles = max(0, _int(f.get("miles")))
-        drops = max(0, _int(f.get("extraDrops")))
-        mile_cost = round(miles * pkg["perMile"], 2)
-        subtotal += mile_cost
-        breakdown.append({"label": f"{pkg['name']} \u2014 {miles} mi \u00d7 \u00a3{pkg['perMile']}", "amount": mile_cost})
-        if drops > 0:
-            dc = drops * pkg["perDrop"]
-            subtotal += dc
-            breakdown.append({"label": f"Extra drops ({drops} \u00d7 \u00a3{pkg['perDrop']})", "amount": dc})
-    elif t == "daily":
-        days = max(1, _int(f.get("days"), 1))
-        base = pkg["daily"] * days
-        subtotal += base
-        breakdown.append({"label": f"{pkg['name']} \u2014 {days} day(s) \u00d7 \u00a3{pkg['daily']}", "amount": base})
-    elif t == "contract":
-        months = max(3, _int(f.get("months"), 3))
-        base = pkg["monthly"] * months
-        subtotal += base
-        breakdown.append({"label": f"{pkg['name']} \u2014 {months} month(s) \u00d7 \u00a3{pkg['monthly']}", "amount": base})
-
-    if f.get("stairs"):
-        flights = max(0, _int(f.get("stairs")))
-        if flights > 0:
-            cost = flights * 25
-            subtotal += cost
-            breakdown.append({"label": f"Stairs ({flights} flight(s) \u00d7 \u00a325)", "amount": cost})
-
-    subtotal = round(subtotal, 2)
+    pricer = _PRICERS.get(pkg["type"])
+    breakdown = (pricer(pkg, f) if pricer else []) + _price_stairs(f)
+    subtotal = round(sum(item["amount"] for item in breakdown), 2)
     vat = round(subtotal * VAT_RATE, 2)
     total = round(subtotal + vat, 2)
     return {"subtotal": subtotal, "vat": vat, "total": total, "breakdown": breakdown}

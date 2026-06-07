@@ -2,14 +2,22 @@
 Covers: health, quote, bookings (create/validation), bookings/started,
 availability, staff auth, status update (with admin email side-effects)."""
 import os
+from pathlib import Path
 import pytest
 import requests
+from dotenv import load_dotenv
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://pro-website-design-1.preview.emergentagent.com").rstrip("/")
+# Load config from .env files — never hardcode secrets in source.
+load_dotenv(Path(__file__).resolve().parents[2] / "frontend" / ".env")  # REACT_APP_BACKEND_URL
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")               # STAFF_EMAIL / STAFF_PASSWORD
+
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "http://localhost:8001").rstrip("/")
 API = f"{BASE_URL}/api"
 
-STAFF_EMAIL = "staff@streamvans.com"
-STAFF_PASSWORD = "StreamVans2026!"
+STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
+STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD")
+if not STAFF_PASSWORD:
+    raise RuntimeError("STAFF_PASSWORD not set — provide it via backend/.env or the environment.")
 
 FUTURE_DATE = "2026-10-20"
 TIME_SLOT = "Morning 08:00\u201312:00"  # en-dash

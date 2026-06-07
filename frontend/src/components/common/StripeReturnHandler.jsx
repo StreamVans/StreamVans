@@ -33,6 +33,9 @@ export default function StripeReturnHandler() {
     };
     toast.message("Checking payment status...");
     poll();
+    // Mount-once: intentionally runs a single time on load to detect Stripe's
+    // ?session_id return. All referenced values are stable module imports or
+    // locals defined inside the effect, so no dependencies are required.
   }, []);
   return null;
 }
