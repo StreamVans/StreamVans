@@ -15,6 +15,9 @@ export const fetchAvailability = (date) =>
 export const createBooking = (payload) =>
   http.post("/bookings", payload).then((r) => r.data);
 
+export const notifyBookingStarted = (payload) =>
+  http.post("/bookings/started", payload).then((r) => r.data).catch(() => null);
+
 export const getBooking = (id) => http.get(`/bookings/${id}`).then((r) => r.data);
 
 // ---- payments ----

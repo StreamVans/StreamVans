@@ -19,7 +19,7 @@ from pricing import (
 from emergentintegrations.payments.stripe.checkout import (
     StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
 )
-from emailer import send_booking_confirmation, send_payment_confirmation, send_quote_request
+from emailer import send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -93,6 +93,22 @@ class BookingInput(BaseModel):
 
 class StatusUpdate(BaseModel):
     status: str
+
+
+class BookingStartedInput(BaseModel):
+    customerName: str = ""
+    email: str = ""
+    phone: str = ""
+    category: str = ""
+    packageId: str = ""
+    fields: Dict[str, Any] = Field(default_factory=dict)
+    bookingDate: str = ""
+    timeSlot: str = ""
+    pickup: str = ""
+    dropoff: str = ""
+    notes: str = ""
+    paymentChoice: str = ""
+
 
 
 class BlockInput(BaseModel):
@@ -277,7 +293,43 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
     }
     await db.bookings.insert_one(booking)
     background_tasks.add_task(send_booking_confirmation, dict(booking))
+    background_tasks.add_task(send_admin_notification, clean(dict(booking)), "created")
     return clean(booking)
+
+
+@api_router.post("/bookings/started")
+async def booking_started(data: BookingStartedInput, background_tasks: BackgroundTasks):
+    """Lightweight abandoned-cart signal: notify admin a booking was started
+    but not yet completed. Does not persist to the bookings collection."""
+    pkg = find_package(data.category, data.packageId)
+    if pkg:
+        q = compute_quote(pkg, data.fields)
+    else:
+        q = {"breakdown": [], "subtotal": 0, "vat": 0, "total": 0}
+    draft = {
+        "id": gen_booking_id(),
+        "createdAt": now_iso(),
+        "customerName": data.customerName,
+        "email": data.email,
+        "phone": data.phone,
+        "createdBy": "Customer online",
+        "category": data.category,
+        "package": pkg["name"] if pkg else data.packageId,
+        "date": data.bookingDate,
+        "slot": data.timeSlot,
+        "pickup": data.pickup,
+        "dropoff": data.dropoff,
+        "notes": data.notes,
+        "breakdown": q["breakdown"],
+        "subtotal": q["subtotal"],
+        "vat": q["vat"],
+        "total": q["total"],
+        "paymentChoice": data.paymentChoice,
+        "paymentStatus": "unpaid",
+        "status": "Started (incomplete)",
+    }
+    background_tasks.add_task(send_admin_notification, draft, "started")
+    return {"ok": True}
 
 
 @api_router.get("/bookings")
@@ -298,10 +350,16 @@ async def get_booking(booking_id: str):
 
 
 @api_router.patch("/bookings/{booking_id}/status")
-async def update_status(booking_id: str, data: StatusUpdate, _: dict = Depends(require_staff)):
+async def update_status(booking_id: str, data: StatusUpdate, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
     res = await db.bookings.update_one({"id": booking_id}, {"$set": {"status": data.status}})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Booking not found")
+    booking = await db.bookings.find_one({"id": booking_id})
+    if booking:
+        if data.status == "Cancelled":
+            background_tasks.add_task(send_admin_notification, clean(booking), "cancelled")
+        elif data.status == "Confirmed":
+            background_tasks.add_task(send_admin_notification, clean(booking), "confirmed")
     return {"ok": True}
 
 
@@ -383,6 +441,14 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
         booking = await db.bookings.find_one({"id": txn["bookingId"]})
         if booking:
             background_tasks.add_task(send_payment_confirmation, clean(booking))
+            background_tasks.add_task(send_admin_notification, clean(booking), "payment_success")
+    elif status.status == "expired" and not already_paid:
+        booking = await db.bookings.find_one({"id": txn["bookingId"]})
+        if booking and not txn.get("failure_notified"):
+            await db.payment_transactions.update_one(
+                {"session_id": session_id}, {"$set": {"failure_notified": True}},
+            )
+            background_tasks.add_task(send_admin_notification, clean(booking), "payment_failed")
 
     return {"status": status.status, "payment_status": status.payment_status,
             "amount_total": status.amount_total, "currency": status.currency}

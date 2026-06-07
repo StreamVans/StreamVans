@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 SENDGRID_API_KEY = os.environ.get("SENDGRID_API_KEY", "")
 FROM_EMAIL = os.environ.get("FROM_EMAIL", "info@streamvans.com")
 FROM_NAME = os.environ.get("FROM_NAME", "StreamVans Ltd")
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "info@streamvans.com")
 
 NAVY = "#002C66"
 BRAND = "#075AA5"
@@ -145,6 +146,86 @@ def send_payment_confirmation(booking):
         booking, badge,
     )
     return _send(booking.get("email"), f"StreamVans Booking {booking.get('id')} confirmed & paid", html)
+
+
+# --- Admin notifications (sent to the business for every booking state) ---
+ADMIN_EVENTS = {
+    "started": ("Booking Started (Incomplete)", "#fef3c7", "#92400e",
+                "A customer started a booking but has not completed checkout yet. Follow up to recover the sale."),
+    "created": ("New Booking Received", "#dbeafe", "#1e40af",
+                "A new booking has just been created on the website."),
+    "confirmed": ("Booking Confirmed", "#dcfce7", "#166534",
+                  "A booking has been confirmed."),
+    "cancelled": ("Booking Cancelled", "#fee2e2", "#991b1b",
+                  "A booking has been cancelled."),
+    "payment_success": ("Payment Successful", "#dcfce7", "#166534",
+                        "A payment was received successfully and the booking is confirmed."),
+    "payment_failed": ("Payment Failed / Abandoned", "#fee2e2", "#991b1b",
+                       "An online payment attempt failed, expired or was abandoned at checkout."),
+}
+
+
+def _admin_row(label, value):
+    return (f"<tr><td style='padding:5px 0;color:#64748b;font-size:13px;width:150px;vertical-align:top'>{label}</td>"
+            f"<td style='padding:5px 0;color:#12213A;font-size:13px'><strong>{value if (value not in (None, '')) else '-'}</strong></td></tr>")
+
+
+def send_admin_notification(booking, event):
+    """Notify the business (ADMIN_EMAIL) for every booking lifecycle event."""
+    cfg = ADMIN_EVENTS.get(event)
+    if not cfg:
+        return False
+    title, bg, color, intro = cfg
+    b = booking or {}
+    badge = (f"<span style='display:inline-block;background:{bg};color:{color};font-size:12px;"
+             f"font-weight:700;padding:6px 12px;border-radius:999px'>{title}</span>")
+    breakdown_rows = "".join(
+        f"<tr><td style='padding:4px 0;color:#64748b;font-size:13px'>{x.get('label','')}</td>"
+        f"<td style='padding:4px 0;text-align:right;color:#12213A;font-size:13px'>{_gbp(x.get('amount'))}</td></tr>"
+        for x in (b.get("breakdown") or [])
+    )
+    rows = "".join([
+        _admin_row("Booking Ref", b.get("id")),
+        _admin_row("Status", b.get("status")),
+        _admin_row("Payment", f"{b.get('paymentChoice','-')} &bull; {b.get('paymentStatus','unpaid')}"),
+        _admin_row("Customer", b.get("customerName")),
+        _admin_row("Email", b.get("email")),
+        _admin_row("Phone", b.get("phone")),
+        _admin_row("Service", f"{b.get('category','')} &mdash; {b.get('package','')}"),
+        _admin_row("Date &amp; Slot", f"{b.get('date','')} &bull; {b.get('slot','')}"),
+        _admin_row("Pickup", b.get("pickup")),
+        _admin_row("Drop-off", b.get("dropoff")),
+        _admin_row("Notes", b.get("notes")),
+        _admin_row("Created by", b.get("createdBy")),
+    ])
+    html = f"""\
+<!DOCTYPE html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 0"><tr><td align="center">
+<table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(18,33,58,0.12)">
+  <tr><td style="background:linear-gradient(135deg,{NAVY},{BRIGHT});padding:24px 32px">
+    <div style="color:#fff;font-size:20px;font-weight:800">StreamVans <span style="color:{SKY}">Ltd</span> &middot; Admin Alert</div>
+  </td></tr>
+  <tr><td style="padding:28px 32px">
+    {badge}
+    <h1 style="margin:14px 0 6px;color:{NAVY};font-size:19px">{title}</h1>
+    <p style="margin:0 0 18px;color:#475569;font-size:14px;line-height:1.6">{intro}</p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{rows}</table>
+    <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0"/>
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{breakdown_rows}
+      <tr><td style="padding:5px 0;color:#475569;font-size:13px">Subtotal excl. VAT</td>
+          <td style="padding:5px 0;text-align:right;color:#12213A;font-size:13px">{_gbp(b.get('subtotal'))}</td></tr>
+      <tr><td style="padding:5px 0;color:#475569;font-size:13px">VAT @ 20%</td>
+          <td style="padding:5px 0;text-align:right;color:#12213A;font-size:13px">{_gbp(b.get('vat'))}</td></tr>
+    </table>
+    <table width="100%" style="margin-top:10px;background:{SKY};border-radius:10px"><tr>
+      <td style="padding:12px 16px;color:{NAVY};font-weight:700;font-size:14px">Total</td>
+      <td style="padding:12px 16px;text-align:right;color:{BRAND};font-weight:800;font-size:18px">{_gbp(b.get('total'))}</td>
+    </tr></table>
+    <p style="margin:20px 0 0;color:#94a3b8;font-size:12px">Reference: {b.get('id')} &bull; Sent automatically by the StreamVans website.</p>
+  </td></tr>
+</table></td></tr></table></body></html>"""
+    subject = f"[StreamVans Admin] {title} \u2014 {b.get('id','')} ({b.get('customerName','') or 'Customer'})"
+    return _send(ADMIN_EMAIL, subject, html)
 
 
 def _quote_row(label, value):

@@ -5,14 +5,14 @@
 
 export const IMAGES = {
   heroVan: "https://images.unsplash.com/photo-1633804305751-1d6ee641847f?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600",
-  transitVan: "https://images.unsplash.com/photo-1601232904194-18f95e0e4eae?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  transitVan: "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/lje5ywch_Transit%20Van.jpg",
   transitVan2: "https://images.unsplash.com/photo-1628132259303-c72f8e20136e?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
-  lutonVan: "https://images.pexels.com/photos/10874956/pexels-photo-10874956.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+  lutonVan: "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/hnep0wj5_Luton%20Van%20%28Tail%20Lift%29.jpg",
   deliveryVan: "https://images.pexels.com/photos/6407553/pexels-photo-6407553.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
   moversLoading: "https://images.unsplash.com/photo-1698917414969-feade59e3343?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
-  carTransporter: "https://images.unsplash.com/photo-1761917904658-2a9ecb84a169?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  carTransporter: "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/w60yu0x6_Vehicle%20Transporter.webp",
   carTransporter2: "https://images.pexels.com/photos/34539243/pexels-photo-34539243.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-  flatbedTow: "https://images.unsplash.com/photo-1764200458388-65c4b0c19a95?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  flatbedTow: "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/rlalxkhd_Flatbed%20Recovery.webp",
   houseRemoval: "https://images.unsplash.com/photo-1748282291775-22810ba98512?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
   whiteCarOpen: "https://images.pexels.com/photos/20475072/pexels-photo-20475072.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
   whiteHatchback: "https://images.unsplash.com/photo-1641626448501-6e96fa997202?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
@@ -23,13 +23,15 @@ export const IMAGES = {
 // IMPORTANT: replace placeholders with real Companies House details
 export const BUSINESS_INFO = {
   name: "StreamVans Ltd",
-  companyNumber: "[Company No. — to be added]",
-  registeredAddress: "[Registered Address, Dundee, Scotland — to be added]",
+  companyNumber: "17031132",
+  registeredAddress: "66 Paul Street, London EC2A 4NA",
+  tradingAddress: "Dundee, Scotland",
   phone: "01382 699 500",
   mobile: "07538 012312",
   email: "info@streamvans.com",
   website: "www.streamvans.com",
-  whatsapp: "+447538012312",
+  whatsapp: "+44 7538 012312",
+  whatsapp2: "+44 7555 707685",
   base: "Dundee \u2022 Scotland \u2022 UK-wide Service",
 };
 

@@ -27,9 +27,10 @@ export default function Footer() {
             <span className="font-heading font-extrabold text-xl text-white">Stream<span className="text-bright">Vans</span> <span className="text-white/50 text-sm">Ltd</span></span>
           </div>
           <p className="mt-4 text-sm max-w-xs">Professional removals, logistics, van hire, vehicle transport and driving school car rental across Scotland and the UK.</p>
-          <div className="mt-4 text-xs text-white/55 space-y-1">
+          <div className="mt-4 text-xs text-white/55 space-y-1" data-testid="footer-company-details">
             <div>Company No: {BUSINESS_INFO.companyNumber}</div>
-            <div>{BUSINESS_INFO.registeredAddress}</div>
+            <div>Reg. Office: {BUSINESS_INFO.registeredAddress}</div>
+            <div>Trading: {BUSINESS_INFO.tradingAddress}</div>
           </div>
         </div>
 
@@ -50,7 +51,8 @@ export default function Footer() {
         <div>
           <h4 className="font-heading font-semibold text-white">Get in touch</h4>
           <ul className="mt-4 space-y-2.5 text-sm">
-            <li className="flex items-center gap-2"><Phone className="h-4 w-4 text-bright" /> {BUSINESS_INFO.mobile}</li>
+            <li className="flex items-center gap-2"><Phone className="h-4 w-4 text-bright" /> {BUSINESS_INFO.phone}</li>
+            <li className="flex items-center gap-2"><MessageCircle className="h-4 w-4 text-bright" /> {BUSINESS_INFO.whatsapp} / {BUSINESS_INFO.whatsapp2}</li>
             <li className="flex items-center gap-2"><Mail className="h-4 w-4 text-bright" /> {BUSINESS_INFO.email}</li>
             <li className="flex items-center gap-2"><MapPin className="h-4 w-4 text-bright" /> {BRAND.base}</li>
             <li><a href={`https://wa.me/${BUSINESS_INFO.whatsapp.replace(/[^0-9]/g, "")}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 mt-2 bg-brand hover:bg-bright text-white font-semibold px-4 py-2.5 rounded-lg transition-colors"><MessageCircle className="h-4 w-4" /> WhatsApp Us</a></li>

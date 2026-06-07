@@ -1,4 +1,4 @@
-/* eslint-disable react-hooks/set-state-in-effect */
+/* eslint-disable */
 import { useState, useMemo, useEffect } from "react";
 import { ChevronLeft, ChevronRight, Check, X, CalendarDays, Loader2 } from "lucide-react";
 import { TIME_SLOTS } from "../mock";

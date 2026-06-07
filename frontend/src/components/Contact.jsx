@@ -1,5 +1,6 @@
-import { Phone, Mail, Globe, MapPin, MessageCircle } from "lucide-react";
+import { Phone, Mail, Globe, MapPin, MessageCircle, Building2 } from "lucide-react";
 import { BRAND } from "../mock";
+import { BUSINESS_INFO } from "../content";
 
 export default function Contact() {
   return (
@@ -28,7 +29,11 @@ export default function Contact() {
           <ul className="mt-5 space-y-4">
             <li className="flex items-center gap-3">
               <span className="h-10 w-10 rounded-lg bg-sky flex items-center justify-center"><Phone className="h-5 w-5 text-brand" /></span>
-              <div><div className="text-xs text-ink/50">Call / WhatsApp</div><div className="font-semibold text-ink">{BRAND.phone} | {BRAND.whatsapp}</div></div>
+              <div><div className="text-xs text-ink/50">Call</div><div className="font-semibold text-ink">{BUSINESS_INFO.phone}</div></div>
+            </li>
+            <li className="flex items-center gap-3">
+              <span className="h-10 w-10 rounded-lg bg-sky flex items-center justify-center"><MessageCircle className="h-5 w-5 text-brand" /></span>
+              <div><div className="text-xs text-ink/50">WhatsApp</div><div className="font-semibold text-ink">{BUSINESS_INFO.whatsapp} | {BUSINESS_INFO.whatsapp2}</div></div>
             </li>
             <li className="flex items-center gap-3">
               <span className="h-10 w-10 rounded-lg bg-sky flex items-center justify-center"><Mail className="h-5 w-5 text-brand" /></span>
@@ -38,9 +43,13 @@ export default function Contact() {
               <span className="h-10 w-10 rounded-lg bg-sky flex items-center justify-center"><Globe className="h-5 w-5 text-brand" /></span>
               <div><div className="text-xs text-ink/50">Website</div><div className="font-semibold text-ink">{BRAND.website}</div></div>
             </li>
-            <li className="flex items-center gap-3">
-              <span className="h-10 w-10 rounded-lg bg-sky flex items-center justify-center"><MapPin className="h-5 w-5 text-brand" /></span>
-              <div><div className="text-xs text-ink/50">Base</div><div className="font-semibold text-ink">{BRAND.base}</div></div>
+            <li className="flex items-start gap-3">
+              <span className="h-10 w-10 rounded-lg bg-sky flex items-center justify-center shrink-0"><MapPin className="h-5 w-5 text-brand" /></span>
+              <div><div className="text-xs text-ink/50">Trading Address</div><div className="font-semibold text-ink">{BUSINESS_INFO.tradingAddress}</div></div>
+            </li>
+            <li className="flex items-start gap-3">
+              <span className="h-10 w-10 rounded-lg bg-sky flex items-center justify-center shrink-0"><Building2 className="h-5 w-5 text-brand" /></span>
+              <div><div className="text-xs text-ink/50">Registered Office (Company No. {BUSINESS_INFO.companyNumber})</div><div className="font-semibold text-ink">{BUSINESS_INFO.registeredAddress}</div></div>
             </li>
           </ul>
           <a

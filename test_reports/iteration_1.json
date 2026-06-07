@@ -1,0 +1,38 @@
+{
+  "summary": "Backend regression + new endpoint validation for StreamVans admin-notification rollout. 15/15 pytest tests passed against the live preview backend (health, quote, availability, staff auth, /bookings create + validation, new /bookings/started, PATCH /bookings/{id}/status to Confirmed/Cancelled, list reflects status change, 401/404 paths). However, a CRITICAL non-test issue was discovered while inspecting backend logs: SendGrid (and therefore all admin notifications, customer confirmations and payment receipts) is silently disabled because emailer.py is imported BEFORE load_dotenv() runs in server.py, so SENDGRID_API_KEY is captured as empty at module import. Endpoints still return 200 (emails are fire-and-forget), but no email actually leaves the server. This defeats the entire purpose of the Msg 428 admin-notification change.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "emailer.py module load",
+        "issue": "SENDGRID_API_KEY captured as empty string at import time. In /app/backend/server.py line 22 `from emailer import ...` executes BEFORE line 25 `load_dotenv(...)`. emailer.py reads os.environ.get('SENDGRID_API_KEY', '') at module top-level, so it permanently sees ''. Supervisor logs confirm: 'SENDGRID_API_KEY not set - skipping email to info@streamvans.com' for every booking event. Net effect: ZERO admin emails, customer booking confirmations, or payment receipts are being sent despite the key being present in /app/backend/.env. The endpoints all return 200 because emailer fails silently by design.",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Fix dotenv load order in /app/backend/server.py: move `load_dotenv(ROOT_DIR / '.env')` to BEFORE `from emailer import ...` (move the load_dotenv call to immediately after `from dotenv import load_dotenv`, before any local module imports). Same applies to JWT_SECRET/STAFF_PASSWORD/STRIPE_API_KEY which currently work only because they're read inside functions, but SENDGRID/FROM_EMAIL/ADMIN_EMAIL are module-level reads in emailer.py.",
+    "After fix, restart backend (sudo supervisorctl restart backend) and re-run /app/backend/tests/backend_test.py — then trigger one /bookings POST and confirm logs show a 202 SendGrid response instead of 'SENDGRID_API_KEY not set'.",
+    "Consider moving SENDGRID_API_KEY / FROM_EMAIL / ADMIN_EMAIL reads inside the _send() function in emailer.py for defensive late-binding (belt-and-braces against future import-order regressions)."
+  ],
+  "critical_code_review_comments": [
+    "server.py: load_dotenv() called AFTER local imports — fragile and the actual root cause of email silence.",
+    "emailer.py: module-level os.environ reads make the module sensitive to import order. Prefer reading inside _send() / send_admin_notification().",
+    "server.py update_status() always returns {ok: true} even if status string is unknown (e.g. 'Foo'). No status enum validation. Low priority but advisable.",
+    "server.py: file is ~500 lines and still under the 700-line threshold, OK for now. clean() and _id stripping are applied consistently in returned payloads. Good.",
+    "BookingStartedInput accepts a fully empty body and silently produces a 'Started (incomplete)' admin email — intentional per spec, but consider a minimum signal (at least email OR phone) to avoid bot-spam to info@streamvans.com once the dotenv fix lands."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (15/15 tests)", "frontend": "n/a (skipped per request)"},
+  "test_credentials": "staff@streamvans.com / StreamVans2026! (verified working via /api/auth/staff/login)",
+  "seed_data_creation": "Created one booking (status flipped Confirmed -> Cancelled) during the run. Booking ID generated dynamically via SV-YYYYMMDD-XXXX; left in DB as Cancelled (will not block availability).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All 15 endpoint tests in /app/backend/tests/backend_test.py PASS as of this run. The only outstanding issue is the dotenv load-order bug — once fixed, verify by tailing /var/log/supervisor/backend.err.log after triggering POST /api/bookings and POST /api/bookings/started; expect SendGrid 202 responses instead of 'SENDGRID_API_KEY not set' warnings. Also confirm /api/bookings PATCH still returns 200 for both Confirmed and Cancelled status updates with the staff bearer token.",
+  "rca of the issue": "ROOT CAUSE: In /app/backend/server.py the import order is: (1) `from emailer import send_admin_notification, ...` at line 22, then (2) `load_dotenv(ROOT_DIR / '.env')` at line 25. Python evaluates emailer.py top-to-bottom on import, executing `SENDGRID_API_KEY = os.environ.get('SENDGRID_API_KEY', '')` BEFORE dotenv has populated os.environ from the .env file. Result: emailer's module globals are frozen to '' regardless of what /app/backend/.env contains. REPRO: 1) Confirm /app/backend/.env contains SENDGRID_API_KEY=SG.xxxxx. 2) POST /api/bookings with valid payload. 3) tail -n 20 /var/log/supervisor/backend.err.log -> see 'SENDGRID_API_KEY not set - skipping email to info@streamvans.com'. MITIGATION: Move `from dotenv import load_dotenv; load_dotenv(Path(__file__).parent / '.env')` to the VERY TOP of server.py (above any local imports). Alternatively, in emailer.py move env reads inside _send()."
+}
