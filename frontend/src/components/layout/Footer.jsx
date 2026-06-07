@@ -21,8 +21,8 @@ export default function Footer() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 grid md:grid-cols-4 gap-10">
         <div>
           <div className="flex items-center gap-3">
-            <span className="h-11 w-11 rounded-xl bg-white/10 flex items-center justify-center overflow-hidden">
-              <img src={BRAND.logo} alt="StreamVans Ltd" className="h-10 w-10 object-contain" />
+            <span className="h-12 w-12 rounded-xl bg-white flex items-center justify-center overflow-hidden">
+              <img src={BRAND.logo} alt="StreamVans Ltd" className="h-12 w-12 object-cover" />
             </span>
             <span className="font-heading font-extrabold text-xl text-white">Stream<span className="text-bright">Vans</span> <span className="text-white/50 text-sm">Ltd</span></span>
           </div>

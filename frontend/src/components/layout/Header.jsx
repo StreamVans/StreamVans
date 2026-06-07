@@ -47,8 +47,8 @@ export default function Header() {
       <div className={`transition-all duration-300 ${scrolled ? "bg-white/95 backdrop-blur-md shadow-card py-2" : "bg-white py-3"}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3">
-            <span className="h-11 w-11 rounded-xl bg-navy flex items-center justify-center shadow-card overflow-hidden">
-              <img src={BRAND.logo} alt="StreamVans Ltd logo" className="h-10 w-10 object-contain" />
+            <span className="h-12 w-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center shadow-card overflow-hidden">
+              <img src={BRAND.logo} alt="StreamVans Ltd logo" className="h-12 w-12 object-cover" />
             </span>
             <div className="leading-tight">
               <div className="font-heading font-extrabold text-lg sm:text-xl text-navy">Stream<span className="text-bright">Vans</span> <span className="text-slate-400 font-semibold text-sm">Ltd</span></div>

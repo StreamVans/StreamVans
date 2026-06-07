@@ -6,7 +6,7 @@
 
 export const BRAND = {
   name: "StreamVans Ltd",
-  logo: "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/ak81c2sf_ChatGPT%20Image%20May%2028%2C%202026%2C%2011_24_42%20PM.png",
+  logo: "/streamvans-logo.png",
   ukMap: "/streamvans-coverage-map.png",
   phone: "01382 699 500",
   whatsapp: "+44 7538 012312",
