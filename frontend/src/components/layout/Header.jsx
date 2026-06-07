@@ -33,7 +33,7 @@ export default function Header() {
       <div className="hidden md:block bg-navy text-white/90 text-xs">
         <div className="max-w-7xl mx-auto px-6 flex items-center justify-between h-9">
           <div className="flex items-center gap-5">
-            <a href={`tel:${BUSINESS_INFO.mobile.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 hover:text-sky"><Phone className="h-3.5 w-3.5" /> {BUSINESS_INFO.mobile}</a>
+            <a href={`tel:${BUSINESS_INFO.phone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 hover:text-sky"><Phone className="h-3.5 w-3.5" /> {BUSINESS_INFO.phone}</a>
             <a href={`mailto:${BUSINESS_INFO.email}`} className="inline-flex items-center gap-1.5 hover:text-sky"><Mail className="h-3.5 w-3.5" /> {BUSINESS_INFO.email}</a>
           </div>
           <div className="flex items-center gap-5">
