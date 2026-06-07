@@ -9,10 +9,11 @@ from sendgrid.helpers.mail import Mail
 
 logger = logging.getLogger(__name__)
 
-SENDGRID_API_KEY = os.environ.get("SENDGRID_API_KEY", "")
-FROM_EMAIL = os.environ.get("FROM_EMAIL", "info@streamvans.com")
-FROM_NAME = os.environ.get("FROM_NAME", "StreamVans Ltd")
-ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "info@streamvans.com")
+# Read at call-time (not import-time) so config is independent of import order
+# vs. load_dotenv() in server.py.
+def _cfg(key, default=""):
+    return os.environ.get(key, default)
+
 
 NAVY = "#002C66"
 BRAND = "#075AA5"
@@ -38,17 +39,20 @@ def _rows(breakdown):
 
 
 def _send(to_email, subject, html):
-    if not SENDGRID_API_KEY:
+    sendgrid_api_key = _cfg("SENDGRID_API_KEY")
+    from_email = _cfg("FROM_EMAIL", "info@streamvans.com")
+    from_name = _cfg("FROM_NAME", "StreamVans Ltd")
+    if not sendgrid_api_key:
         logger.warning("SENDGRID_API_KEY not set - skipping email to %s", to_email)
         return False
     try:
         message = Mail(
-            from_email=(FROM_EMAIL, FROM_NAME),
+            from_email=(from_email, from_name),
             to_emails=to_email,
             subject=subject,
             html_content=html,
         )
-        sg = SendGridAPIClient(SENDGRID_API_KEY)
+        sg = SendGridAPIClient(sendgrid_api_key)
         sg.client.timeout = 10  # seconds - never let a hanging call pile up
         resp = sg.send(message)
         ok = resp.status_code in (200, 201, 202)
@@ -225,7 +229,7 @@ def send_admin_notification(booking, event):
   </td></tr>
 </table></td></tr></table></body></html>"""
     subject = f"[StreamVans Admin] {title} \u2014 {b.get('id','')} ({b.get('customerName','') or 'Customer'})"
-    return _send(ADMIN_EMAIL, subject, html)
+    return _send(_cfg("ADMIN_EMAIL", "info@streamvans.com"), subject, html)
 
 
 def _quote_row(label, value):
@@ -260,7 +264,7 @@ def send_quote_request(q, to_business=True):
     if to_business:
         html = body.replace("{title}", "New Quote Request").replace(
             "{intro}", "A new quote request was submitted via the website:")
-        _send(FROM_EMAIL, f"New Quote Request \u2014 {q.get('serviceType')} ({q.get('name')})", html)
+        _send(_cfg("FROM_EMAIL", "info@streamvans.com"), f"New Quote Request \u2014 {q.get('serviceType')} ({q.get('name')})", html)
     # acknowledgement to the customer
     if q.get("email"):
         ack = body.replace("{title}", f"Thanks, {q.get('name','').split(' ')[0] or 'there'}!").replace(

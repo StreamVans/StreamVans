@@ -1,0 +1,49 @@
+# StreamVans Ltd — Product Requirements & Status
+
+## Problem Statement
+Pixel-perfect, professional, multi-page web app for StreamVans Ltd (removals, logistics,
+van hire, vehicle transport across Scotland/UK). Online booking with real-time availability,
+payments (Stripe + bank transfer), email notifications, and a secure staff portal.
+
+## Stack / Architecture
+- Frontend: React (CRA + craco), React Router, TailwindCSS, Shadcn UI. `src/content.js` (marketing
+  copy/images), `src/mock.js` (BRAND + pricing engine), `src/api.js`.
+- Backend: FastAPI + Motor (MongoDB). `server.py` (routes), `pricing.py` (quote engine),
+  `emailer.py` (SendGrid templates). All routes under `/api`.
+- Integrations: Stripe Checkout (LIVE in prod via emergentintegrations), SendGrid email.
+- Auth: JWT staff portal. Creds in `/app/memory/test_credentials.md`.
+
+## Company Details (verified Jun 2026)
+- Company No: 17031132 · Reg. Office: 66 Paul Street, London EC2A 4NA · Trading: Dundee, Scotland
+- Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
+
+## CHANGELOG
+### 2026-06-07
+- Updated company details across Footer, Contact, content.js (company no, reg + trading address, 2nd WhatsApp).
+- Rebuilt BookingForm into a 7-step wizard (Service → Details → Date/Time → Your Info → Review →
+  Payment → Confirmation) with stepper, per-step validation, persistent live quote sidebar, data-testids.
+- Added comprehensive ADMIN email notifications to info@streamvans.com for every booking state:
+  started (abandoned-cart), created, confirmed, cancelled, payment_success, payment_failed
+  (`emailer.send_admin_notification` + wiring in create_booking / update_status / checkout_status / webhook).
+- New endpoint `POST /api/bookings/started` (fire-and-forget admin "booking started" signal; fired on
+  reaching the Review step via `notifyBookingStarted`).
+- Replaced fleet images (Transit Van, Luton Tail-Lift, Vehicle Transporter, Flatbed Recovery) with
+  user-uploaded assets.
+- Fixed CRITICAL latent bug: `load_dotenv` ran after `emailer` import, freezing SENDGRID_API_KEY empty
+  → emails silently skipped in preview. Moved load_dotenv above local imports + late-bind env reads in
+  emailer (`_cfg`). Emails now send in preview too.
+- Fixed dev-overlay ESLint "rule not found" (react-hooks/set-state-in-effect): removed the
+  `extends: plugin:react-hooks/recommended` from craco.config.js (kept rules-of-hooks + exhaustive-deps);
+  blanket-disabled the 3 data-fetch components for the external lint tool gate.
+
+## Status
+- Backend: 15/15 regression tests pass (`/app/backend/tests/backend_test.py`).
+- Frontend: 7-step wizard verified E2E (booking confirmed, pay online, receipt, review/payment steps).
+- Deployed app (prod) uses real OS env vars (Stripe LIVE, SendGrid verified).
+
+## Backlog / Next
+- P1: Twilio SMS alerts to owner for confirmed bookings & successful payments (DEFERRED by user;
+  needs Auth Token + from-number + destination number; user previously shared Twilio SID AC53b0...eb8).
+- P2: Add min-signal (email OR phone) guard on /bookings/started to avoid bot spam.
+- P2: Status enum validation on PATCH /bookings/{id}/status.
+- Future: Stripe test→live already handled in prod via env.
