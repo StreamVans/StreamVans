@@ -145,3 +145,44 @@ def send_payment_confirmation(booking):
         booking, badge,
     )
     return _send(booking.get("email"), f"StreamVans Booking {booking.get('id')} confirmed & paid", html)
+
+
+def _quote_row(label, value):
+    return (f"<tr><td style='padding:6px 0;color:#475569;font-size:14px;width:160px'>{label}</td>"
+            f"<td style='padding:6px 0;color:#12213A;font-size:14px'><strong>{value or '-'}</strong></td></tr>")
+
+
+def send_quote_request(q, to_business=True):
+    """Send the quote request: notify the business and/or acknowledge the customer."""
+    rows = "".join([
+        _quote_row("Name", q.get("name")),
+        _quote_row("Email", q.get("email")),
+        _quote_row("Phone", q.get("phone")),
+        _quote_row("Service", q.get("serviceType")),
+        _quote_row("Pickup", q.get("pickupPostcode")),
+        _quote_row("Delivery", q.get("deliveryPostcode")),
+        _quote_row("Preferred date", q.get("date")),
+        _quote_row("Description", q.get("description")),
+    ])
+    body = (
+        f"<!DOCTYPE html><html><body style='margin:0;background:#f1f5f9;font-family:Arial,sans-serif'>"
+        f"<table width='100%' cellpadding='0' cellspacing='0' style='padding:24px 0'><tr><td align='center'>"
+        f"<table width='600' cellpadding='0' cellspacing='0' style='background:#fff;border-radius:16px;overflow:hidden'>"
+        f"<tr><td style='background:linear-gradient(135deg,{NAVY},{BRIGHT});padding:24px 32px'>"
+        f"<div style='color:#fff;font-size:22px;font-weight:800'>StreamVans <span style='color:{SKY}'>Ltd</span></div></td></tr>"
+        f"<tr><td style='padding:28px 32px'><h1 style='margin:0 0 12px;color:{NAVY};font-size:20px'>{{title}}</h1>"
+        f"<p style='color:#475569;font-size:14px'>{{intro}}</p>"
+        f"<table width='100%' cellpadding='0' cellspacing='0' style='margin-top:8px'>{rows}</table>"
+        f"<p style='margin-top:22px;color:#94a3b8;font-size:12px'>StreamVans Ltd &bull; 01382 699 500 &bull; info@streamvans.com</p>"
+        f"</td></tr></table></td></tr></table></body></html>"
+    )
+    if to_business:
+        html = body.replace("{title}", "New Quote Request").replace(
+            "{intro}", "A new quote request was submitted via the website:")
+        _send(FROM_EMAIL, f"New Quote Request \u2014 {q.get('serviceType')} ({q.get('name')})", html)
+    # acknowledgement to the customer
+    if q.get("email"):
+        ack = body.replace("{title}", f"Thanks, {q.get('name','').split(' ')[0] or 'there'}!").replace(
+            "{intro}", "We've received your quote request and will email you a tailored price shortly. Here's what you sent us:")
+        _send(q.get("email"), "We've received your StreamVans quote request", ack)
+    return True

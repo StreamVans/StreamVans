@@ -1,0 +1,233 @@
+// ============================================================
+// StreamVans Ltd - Marketing content & multi-page data
+// (Booking/pricing logic stays in mock.js)
+// ============================================================
+
+export const IMAGES = {
+  heroVan: "https://images.unsplash.com/photo-1633804305751-1d6ee641847f?crop=entropy&cs=srgb&fm=jpg&q=85&w=1600",
+  transitVan: "https://images.unsplash.com/photo-1601232904194-18f95e0e4eae?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  transitVan2: "https://images.unsplash.com/photo-1628132259303-c72f8e20136e?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  lutonVan: "https://images.pexels.com/photos/10874956/pexels-photo-10874956.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+  deliveryVan: "https://images.pexels.com/photos/6407553/pexels-photo-6407553.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+  moversLoading: "https://images.unsplash.com/photo-1698917414969-feade59e3343?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  carTransporter: "https://images.unsplash.com/photo-1761917904658-2a9ecb84a169?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  carTransporter2: "https://images.pexels.com/photos/34539243/pexels-photo-34539243.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+  flatbedTow: "https://images.unsplash.com/photo-1764200458388-65c4b0c19a95?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  houseRemoval: "https://images.unsplash.com/photo-1748282291775-22810ba98512?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  whiteCarOpen: "https://images.pexels.com/photos/20475072/pexels-photo-20475072.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+  whiteHatchback: "https://images.unsplash.com/photo-1641626448501-6e96fa997202?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+  drivingSchool: "https://images.pexels.com/photos/37112146/pexels-photo-37112146.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+  manDriving: "https://images.unsplash.com/photo-1449965408869-eaa3f722e40d?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
+};
+
+// IMPORTANT: replace placeholders with real Companies House details
+export const BUSINESS_INFO = {
+  name: "StreamVans Ltd",
+  companyNumber: "[Company No. — to be added]",
+  registeredAddress: "[Registered Address, Dundee, Scotland — to be added]",
+  phone: "01382 699 500",
+  mobile: "07538 012312",
+  email: "info@streamvans.com",
+  website: "www.streamvans.com",
+  whatsapp: "+447538012312",
+  base: "Dundee \u2022 Scotland \u2022 UK-wide Service",
+};
+
+export const TRUST_BADGES = [
+  "Fully Insured",
+  "Goods in Transit Insurance",
+  "Public Liability Insurance",
+  "Professional Drivers",
+];
+
+export const WHY_CHOOSE_US = [
+  { icon: "PoundSterling", title: "Affordable Pricing", desc: "Clear, competitive rates with no hidden fees \u2014 instant quotes before you book." },
+  { icon: "MapPinned", title: "Scotland & UK Coverage", desc: "Based in Dundee, serving Perth, Fife, Edinburgh, Glasgow, Aberdeen and the whole UK." },
+  { icon: "UserCheck", title: "Experienced Drivers", desc: "Professional, vetted and friendly drivers who handle your goods with care." },
+  { icon: "CalendarClock", title: "Flexible Booking", desc: "Book online 24/7, choose your date and slot, and manage everything in one place." },
+  { icon: "Building2", title: "Business & Residential", desc: "From single-item moves to ongoing business logistics contracts." },
+  { icon: "ShieldCheck", title: "Fully Insured", desc: "Goods in Transit and Public Liability cover on every job, for total peace of mind." },
+  { icon: "Zap", title: "Same-Day Availability", desc: "Urgent move or delivery? Same-day slots available subject to fleet availability." },
+  { icon: "Star", title: "Customer-Focused", desc: "Friendly support by phone, WhatsApp and email from quote to completion." },
+];
+
+export const HOW_IT_WORKS = [
+  { step: "1", title: "Get a Quote", desc: "Tell us your pickup, destination and service \u2014 get an instant price including VAT." },
+  { step: "2", title: "Book & Confirm", desc: "Choose your date and slot, accept the agreement and pay online, by bank transfer or on site." },
+  { step: "3", title: "We Handle It", desc: "Our professional, insured drivers complete your move, delivery or transport on time." },
+  { step: "4", title: "Receipt & Support", desc: "Receive your booking receipt and confirmation, with friendly support throughout." },
+];
+
+export const TESTIMONIALS = [
+  { name: "Sarah M.", location: "Dundee \u2192 Edinburgh", rating: 5, text: "StreamVans moved our 3-bedroom house from Dundee to Edinburgh. Professional, punctual and affordable. Couldn't recommend them more highly." },
+  { name: "James R.", location: "Perth", rating: 5, text: "Hired a Luton van with a driver for an office relocation. Everything arrived safely and the team was brilliant from start to finish." },
+  { name: "Aisha K.", location: "Dundee", rating: 5, text: "Student move sorted in a couple of hours. Friendly driver, fair price and so easy to book online. Will use again next year!" },
+  { name: "David L.", location: "Glasgow", rating: 5, text: "Used StreamVans for a car transport from an auction to Glasgow. Smooth pickup and delivery, kept me updated the whole way." },
+  { name: "Emma T.", location: "Fife", rating: 5, text: "Self-drive transit van hire was spotless and ready on time. Transparent pricing and no nasty surprises on return." },
+  { name: "Michael B.", location: "Aberdeen", rating: 5, text: "Reliable multi-drop deliveries for our small business. StreamVans has become our go-to logistics partner in Scotland." },
+];
+
+export const FLEET = [
+  { name: "Small / Medium Car", image: IMAGES.whiteHatchback, ideal: ["Driving lessons", "Self-drive hire", "City driving"], specs: "Manual & automatic \u2022 economical" },
+  { name: "Transit Van", image: IMAGES.transitVan, ideal: ["Furniture", "Business deliveries", "Small moves"], specs: "Up to ~1,000kg \u2022 medium loads" },
+  { name: "Luton Van (Tail Lift)", image: IMAGES.lutonVan, ideal: ["House removals", "Large items", "Heavy loads"], specs: "Tail lift \u2022 large capacity" },
+  { name: "Delivery Van", image: IMAGES.deliveryVan, ideal: ["Couriers", "Multi-drop", "Same-day"], specs: "Agile \u2022 quick deliveries" },
+  { name: "Vehicle Transporter", image: IMAGES.carTransporter, ideal: ["Cars", "Auctions", "Dealer delivery"], specs: "Secure car transport" },
+  { name: "Flatbed Recovery", image: IMAGES.flatbedTow, ideal: ["Breakdown transport", "Non-runners", "Recovery"], specs: "Safe vehicle recovery" },
+];
+
+// ---- Service detail pages (generic ServicePage renders from this) ----
+export const SERVICES = [
+  {
+    slug: "removals",
+    nav: "Removals",
+    h1: "House & Office Removals in Dundee & Scotland",
+    seoTitle: "Affordable House Removals in Dundee & Scotland | StreamVans Ltd",
+    metaDescription: "Professional, insured house and office removals in Dundee and across Scotland & the UK. Local & long-distance moves, student moves and furniture transport from StreamVans Ltd.",
+    image: IMAGES.houseRemoval,
+    tagline: "Reliable, insured moves for homes, flats, offices and students.",
+    intro: "From single-item moves to full house and office relocations, StreamVans provides careful, professional removals across Dundee, Scotland and the UK. Goods in Transit insurance up to \u00a310,000 is included on every job.",
+    offerings: [
+      { title: "House Removals", desc: "Full home moves with experienced movers and the right size van." },
+      { title: "Flat Removals", desc: "Stairs, tight access and parking handled with care." },
+      { title: "Office Removals", desc: "Minimal-downtime business relocations, evenings and weekends available." },
+      { title: "Student Moves", desc: "Affordable, fast moves for university and college students." },
+      { title: "Furniture Transport", desc: "Single items, marketplace pickups and large furniture delivered safely." },
+    ],
+    priceHint: "From \u00a350/hour or \u00a3165 local fixed price",
+  },
+  {
+    slug: "logistics",
+    nav: "Logistics",
+    h1: "Logistics & Courier Services in Scotland",
+    seoTitle: "Professional Logistics & Delivery Services in Scotland | StreamVans Ltd",
+    metaDescription: "Logistics, courier and multi-drop delivery services across Scotland and the UK. Same-day delivery, business contracts and dedicated driver & van from StreamVans Ltd, Dundee.",
+    image: IMAGES.deliveryVan,
+    tagline: "Fast, tracked and dependable deliveries for businesses and individuals.",
+    intro: "StreamVans provides flexible logistics and courier solutions \u2014 from one-off urgent deliveries to ongoing business contracts. Cargo insurance up to \u00a315,000 per load and real-time updates keep your goods safe and on schedule.",
+    offerings: [
+      { title: "Multi-Drop Deliveries", desc: "Efficient scheduled routes for retail and e-commerce." },
+      { title: "Business Contracts", desc: "Dedicated driver & van with discounts for 3+ month contracts." },
+      { title: "Same-Day Delivery", desc: "Urgent point-to-point delivery across Scotland." },
+      { title: "Courier Services", desc: "One-off man-and-van courier for parcels, pallets and bulky items." },
+    ],
+    priceHint: "From \u00a31.30/mile or \u00a3295/day dedicated",
+  },
+  {
+    slug: "van-hire",
+    nav: "Van Hire",
+    h1: "Van Hire & Van Rental in Dundee & Scotland",
+    seoTitle: "Van Hire & Van Rental Services in Dundee & Scotland | StreamVans Ltd",
+    metaDescription: "Affordable self-drive van hire in Dundee and across Scotland. Transit and Luton van hire, short-term and long-term rental, or van with driver from StreamVans Ltd.",
+    image: IMAGES.transitVan2,
+    tagline: "Self-drive or with a driver \u2014 daily, weekly and monthly hire.",
+    intro: "Hire a clean, well-maintained Transit or Luton van for as long as you need. Self-drive options include 200 miles/day on daily rentals and unlimited mileage on weekly and monthly hires, with optional excess waiver from \u00a312/day.",
+    offerings: [
+      { title: "Self-Drive Van Hire", desc: "Transit and Luton vans with simple licence & ID checks." },
+      { title: "Van With Driver", desc: "Let our professional driver do the work for you." },
+      { title: "Short-Term Hire", desc: "Daily and weekend hire for moves and one-off jobs." },
+      { title: "Long-Term Hire", desc: "Weekly and monthly rates with unlimited mileage." },
+    ],
+    priceHint: "From \u00a374/day (Transit) \u2022 \u00a3101/day (Luton)",
+  },
+  {
+    slug: "driving-school",
+    nav: "Driving School Cars",
+    h1: "Manual & Automatic Driving School Car Rental",
+    seoTitle: "Manual & Automatic Driving School Car Rental | StreamVans Ltd",
+    metaDescription: "Driving school car rental in Scotland \u2014 manual and automatic lesson cars, dual-control vehicles for instructors and driving test car hire from StreamVans Ltd.",
+    image: IMAGES.drivingSchool,
+    tagline: "Lesson cars for instructors and learners \u2014 manual & automatic.",
+    intro: "StreamVans offers well-maintained manual and automatic cars for driving instructors, learner drivers and driving tests. Dual-control options are available for approved instructors.",
+    offerings: [
+      { title: "Automatic Lesson Car Rental", desc: "Ideal for automatic learners and instructors." },
+      { title: "Manual Lesson Car Rental", desc: "Reliable manual cars for lessons and practice." },
+      { title: "Instructor Vehicle Rental", desc: "Dual-control vehicles for approved driving instructors." },
+      { title: "Driving Test Car Hire", desc: "Hire a familiar car for your practical driving test." },
+    ],
+    priceHint: "From \u00a340/day (manual) \u2022 \u00a350/day (automatic)",
+  },
+  {
+    slug: "vehicle-transport",
+    nav: "Vehicle Transport",
+    h1: "Vehicle Transportation Across Scotland & the UK",
+    seoTitle: "Vehicle Transportation Services Across Scotland & UK | StreamVans Ltd",
+    metaDescription: "Car transport and vehicle transportation across Scotland and the UK. Auction collection, dealer delivery and breakdown recovery transport from StreamVans Ltd, Dundee.",
+    image: IMAGES.carTransporter,
+    tagline: "Secure car transport, auction collection and dealer delivery.",
+    intro: "StreamVans transports cars and light vehicles safely across Scotland and the UK. Whether it's an auction purchase, dealer delivery or a non-runner needing recovery, we collect and deliver with care.",
+    offerings: [
+      { title: "Car Transportation", desc: "Door-to-door car transport, fully insured." },
+      { title: "Auction Collection", desc: "We collect your auction wins and deliver to your door." },
+      { title: "Dealer Delivery", desc: "Reliable vehicle delivery for dealerships and traders." },
+      { title: "Breakdown Recovery Transport", desc: "Flatbed transport for non-runners and recovery." },
+    ],
+    priceHint: "From \u00a31.40/mile \u2022 nationwide",
+  },
+];
+
+export const findService = (slug) => SERVICES.find((s) => s.slug === slug);
+
+// ---- Service areas ----
+export const AREA_PAGES = [
+  { slug: "dundee", name: "Dundee", blurb: "Our home base \u2014 fast, affordable removals, van hire, logistics and vehicle transport right across Dundee and the surrounding area." },
+  { slug: "perth", name: "Perth", blurb: "Removals, van hire and logistics across Perth & Perthshire, with quick response times from nearby Dundee." },
+  { slug: "angus", name: "Angus", blurb: "Serving Arbroath, Forfar, Montrose, Carnoustie and all of Angus with reliable transport solutions." },
+  { slug: "fife", name: "Fife", blurb: "House removals, student moves and van hire across Fife including St Andrews, Dunfermline and Kirkcaldy." },
+  { slug: "edinburgh", name: "Edinburgh", blurb: "Professional removals and logistics to and from Edinburgh \u2014 a popular long-distance route from Dundee." },
+  { slug: "glasgow", name: "Glasgow", blurb: "Removals, vehicle transport and deliveries across Glasgow and the west of Scotland." },
+  { slug: "aberdeen", name: "Aberdeen", blurb: "Reliable removals, van hire and logistics covering Aberdeen and the north-east." },
+];
+
+export const findArea = (slug) => AREA_PAGES.find((a) => a.slug === slug);
+
+// ---- Legal documents ----
+export const LEGAL_DOCS = [
+  {
+    slug: "privacy",
+    title: "Privacy Policy",
+    metaDescription: "Privacy Policy for StreamVans Ltd \u2014 how we collect, use and protect your booking and personal data.",
+    sections: [
+      { heading: "What we collect", body: "StreamVans Ltd collects your contact details, booking information, payment status, job notes and agreement records to manage bookings, safety, payment, customer service and legal obligations." },
+      { heading: "How we use it", body: "We use your data only to provide and improve our services, process payments, communicate about your booking and meet legal requirements." },
+      { heading: "Sharing", body: "Data is stored securely and only shared with drivers, payment providers (e.g. Stripe), insurers or legal authorities where strictly necessary." },
+      { heading: "Your rights", body: "You can request access to, correction of, or deletion of your personal data by contacting info@streamvans.com." },
+    ],
+  },
+  {
+    slug: "cookies",
+    title: "Cookie Policy",
+    metaDescription: "Cookie Policy for StreamVans Ltd \u2014 how our website uses cookies and similar technologies.",
+    sections: [
+      { heading: "Use of cookies", body: "Our website uses essential cookies to function correctly and may use analytics cookies to understand how visitors use the site so we can improve it." },
+      { heading: "Managing cookies", body: "You can control or delete cookies through your browser settings. Disabling essential cookies may affect site functionality." },
+    ],
+  },
+  {
+    slug: "terms",
+    title: "Terms & Conditions",
+    metaDescription: "Terms & Conditions for StreamVans Ltd removals, logistics, van hire and vehicle transport services.",
+    sections: [
+      { heading: "Bookings", body: "All bookings are subject to availability, accurate customer information, payment confirmation, access conditions, parking availability and service suitability." },
+      { heading: "Refusal & rescheduling", body: "StreamVans Ltd may refuse or reschedule jobs where safety, legality, vehicle capacity or access conditions are unsuitable." },
+      { heading: "Vehicle rental", body: "Self-drive rentals require valid licence checks, ID verification and acceptance of insurance terms. Customers are responsible for fines, fuel, damage, mileage excess, congestion/ULEZ/tolls and late returns." },
+      { heading: "Insurance", body: "Goods in Transit cover up to \u00a310,000 (removals), Cargo cover up to \u00a315,000 per load (logistics) and Public Liability \u00a35 million are included where stated." },
+    ],
+  },
+  {
+    slug: "cancellation",
+    title: "Cancellation Policy",
+    metaDescription: "Cancellation and refund policy for StreamVans Ltd bookings.",
+    sections: [
+      { heading: "Notice", body: "Please give as much notice as possible. Free date changes are subject to availability." },
+      { heading: "Charges", body: "Cancellation charges may apply within 48 hours of the booking. No-show or incorrect details may be chargeable." },
+      { heading: "Refunds", body: "Deposit and refund rules are confirmed at the time of booking. Contact info@streamvans.com to discuss any cancellation." },
+    ],
+  },
+];
+
+export const findLegal = (slug) => LEGAL_DOCS.find((d) => d.slug === slug);
+
+export const BUSINESS_SECTORS = [
+  "Retailers", "E-commerce", "Construction Companies", "Property Companies", "Driving Schools", "Dealerships",
+];

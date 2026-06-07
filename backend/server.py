@@ -19,7 +19,7 @@ from pricing import (
 from emergentintegrations.payments.stripe.checkout import (
     StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
 )
-from emailer import send_booking_confirmation, send_payment_confirmation
+from emailer import send_booking_confirmation, send_payment_confirmation, send_quote_request
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -107,6 +107,17 @@ class CheckoutInput(BaseModel):
     origin_url: str
 
 
+class QuoteRequestInput(BaseModel):
+    name: str
+    email: EmailStr
+    phone: str
+    serviceType: str = ""
+    pickupPostcode: str = ""
+    deliveryPostcode: str = ""
+    date: str = ""
+    description: str = ""
+
+
 # ---------------- Auth helpers ----------------
 def create_token(email: str) -> str:
     payload = {"sub": email, "role": "staff", "exp": datetime.now(timezone.utc) + timedelta(hours=12)}
@@ -182,6 +193,25 @@ async def quote(data: QuoteInput):
     if not pkg:
         raise HTTPException(status_code=400, detail="Invalid package")
     return compute_quote(pkg, data.fields)
+
+
+@api_router.post("/quote-request")
+async def quote_request(data: QuoteRequestInput, background_tasks: BackgroundTasks):
+    record = {
+        "id": f"QR-{uuid.uuid4().hex[:8].upper()}",
+        "createdAt": now_iso(),
+        **data.dict(),
+        "status": "New",
+    }
+    await db.quote_requests.insert_one(record)
+    background_tasks.add_task(send_quote_request, dict(record))
+    return {"ok": True, "id": record["id"]}
+
+
+@api_router.get("/quote-requests")
+async def list_quote_requests(_: dict = Depends(require_staff)):
+    docs = await db.quote_requests.find({}, {"_id": 0}).sort("createdAt", -1).to_list(1000)
+    return docs
 
 
 @api_router.get("/availability")

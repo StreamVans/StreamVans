@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { Download, CreditCard, Building2, MapPin, CheckCircle2, AlertTriangle, Receipt, Loader2 } from "lucide-react";
@@ -39,7 +40,7 @@ export default function BookingForm() {
     if (packages.length && !packages.find((p) => p.id === form.packageId)) {
       setForm((f) => ({ ...f, packageId: packages[0].id }));
     }
-  }, [packages]); // eslint-disable-line
+  }, [packages]);
 
   const quote = useMemo(() => computeQuote(pkg, form), [pkg, form]);
   const vat = +(quote.subtotal * VAT_RATE).toFixed(2);

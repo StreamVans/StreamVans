@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import { Lock, LogOut, Plus, Trash2, Ban, LayoutDashboard, ShieldAlert, Loader2 } from "lucide-react";
