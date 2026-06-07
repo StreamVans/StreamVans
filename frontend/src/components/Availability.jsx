@@ -8,6 +8,22 @@ const DOW = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const fmt = (d) => d.toISOString().slice(0, 10);
 
+// Pure date helper: build the day cells (with leading blanks) for a month grid.
+function buildMonthCells(year, month) {
+  const startIdx = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const arr = [];
+  for (let i = 0; i < startIdx; i++) arr.push(null);
+  for (let d = 1; d <= daysInMonth; d++) arr.push(new Date(year, month, d));
+  return arr;
+}
+
+function dayCellClass({ isSel, isPast }) {
+  if (isSel) return "bg-brand text-white shadow-brand";
+  if (isPast) return "text-slate-300 cursor-not-allowed";
+  return "text-ink hover:bg-sky";
+}
+
 export default function Availability() {
   const [selectedDate, setSelectedDate] = useState(todayStr());
   const [availability, setAvailability] = useState([]);
@@ -31,15 +47,7 @@ export default function Availability() {
     month: "long", year: "numeric",
   });
 
-  const cells = useMemo(() => {
-    const first = new Date(viewMonth.y, viewMonth.m, 1);
-    const startIdx = (first.getDay() + 6) % 7;
-    const daysInMonth = new Date(viewMonth.y, viewMonth.m + 1, 0).getDate();
-    const arr = [];
-    for (let i = 0; i < startIdx; i++) arr.push(null);
-    for (let d = 1; d <= daysInMonth; d++) arr.push(new Date(viewMonth.y, viewMonth.m, d));
-    return arr;
-  }, [viewMonth]);
+  const cells = useMemo(() => buildMonthCells(viewMonth.y, viewMonth.m), [viewMonth]);
 
   const shiftMonth = (dir) => {
     setViewMonth((v) => {
@@ -87,7 +95,7 @@ export default function Availability() {
                     onClick={() => !isPast && setSelectedDate(ds)}
                     disabled={isPast}
                     className={`aspect-square rounded-lg text-sm font-medium flex items-center justify-center transition-colors
-                      ${isSel ? "bg-brand text-white shadow-brand" : isPast ? "text-slate-300 cursor-not-allowed" : "text-ink hover:bg-sky"}
+                      ${dayCellClass({ isSel, isPast })}
                       ${isToday && !isSel ? "ring-1 ring-bright" : ""}`}
                   >
                     {d.getDate()}

@@ -468,6 +468,22 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
             "amount_total": status.amount_total, "currency": status.currency}
 
 
+async def _finalize_paid_booking(booking_id: str) -> None:
+    """Mark a booking paid/confirmed and send customer + admin emails."""
+    await db.bookings.update_one(
+        {"id": booking_id},
+        {"$set": {"paymentStatus": "paid", "status": "Confirmed"}},
+    )
+    booking = await db.bookings.find_one({"id": booking_id})
+    if not booking:
+        return
+    try:
+        send_payment_confirmation(clean(booking))
+        send_admin_notification(clean(booking), "payment_success")
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Payment email failed: {e}")
+
+
 @api_router.post("/webhook/stripe")
 async def stripe_webhook(request: Request):
     body = await request.body()
@@ -479,24 +495,18 @@ async def stripe_webhook(request: Request):
         logger.error(f"Webhook error: {e}")
         raise HTTPException(status_code=400, detail="Invalid webhook")
 
-    if event.session_id:
-        txn = await db.payment_transactions.find_one({"session_id": event.session_id})
-        if txn and txn.get("payment_status") != "paid":
-            await db.payment_transactions.update_one(
-                {"session_id": event.session_id},
-                {"$set": {"payment_status": event.payment_status, "updatedAt": now_iso()}},
-            )
-            if event.payment_status == "paid":
-                await db.bookings.update_one(
-                    {"id": txn["bookingId"]},
-                    {"$set": {"paymentStatus": "paid", "status": "Confirmed"}},
-                )
-                booking = await db.bookings.find_one({"id": txn["bookingId"]})
-                if booking:
-                    try:
-                        send_payment_confirmation(clean(booking))
-                    except Exception as e:  # noqa: BLE001
-                        logger.error(f"Payment email failed: {e}")
+    if not event.session_id:
+        return {"received": True}
+    txn = await db.payment_transactions.find_one({"session_id": event.session_id})
+    if not txn or txn.get("payment_status") == "paid":
+        return {"received": True}
+
+    await db.payment_transactions.update_one(
+        {"session_id": event.session_id},
+        {"$set": {"payment_status": event.payment_status, "updatedAt": now_iso()}},
+    )
+    if event.payment_status == "paid":
+        await _finalize_paid_booking(txn["bookingId"])
     return {"received": True}
 
 

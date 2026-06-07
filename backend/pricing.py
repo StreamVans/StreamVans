@@ -3,6 +3,12 @@ Source of truth for all prices (mirrors the frontend price list). VAT 20%.
 All prices EXCLUSIVE of VAT.
 """
 
+from typing import Any, Dict, List, Optional
+
+Pkg = Dict[str, Any]
+Fields = Dict[str, Any]
+LineItems = List[Dict[str, Any]]
+
 VAT_RATE = 0.20
 
 TIME_SLOTS = [
@@ -57,21 +63,21 @@ PACKAGES = {
 }
 
 
-def find_package(category, package_id):
+def find_package(category: str, package_id: str) -> Optional[Pkg]:
     for p in PACKAGES.get(category, []):
         if p["id"] == package_id:
             return p
     return None
 
 
-def _int(v, default=0):
+def _int(v: Any, default: int = 0) -> int:
     try:
         return int(v)
     except (TypeError, ValueError):
         return default
 
 
-def _rental_days_for_period(period, qty):
+def _rental_days_for_period(period: str, qty: int) -> int:
     if period == "Weekly":
         return qty * 7
     if period == "Monthly":
@@ -79,7 +85,7 @@ def _rental_days_for_period(period, qty):
     return qty  # Daily
 
 
-def _price_rental(pkg, f):
+def _price_rental(pkg: Pkg, f: Fields) -> LineItems:
     period = f.get("rentalPeriod") or "Daily"
     qty = max(1, _int(f.get("quantity"), 1))
     items = [{"label": f"{pkg['name']} \u2014 {period} \u00d7 {qty}", "amount": pkg["rates"].get(period, 0) * qty}]
@@ -94,16 +100,16 @@ def _price_rental(pkg, f):
     return items
 
 
-def _price_hourly(pkg, f):
+def _price_hourly(pkg: Pkg, f: Fields) -> LineItems:
     hours = max(pkg["minHours"], _int(f.get("hours"), pkg["minHours"]))
     return [{"label": f"{pkg['name']} \u2014 {hours} hrs \u00d7 \u00a3{pkg['hourly']}", "amount": pkg["hourly"] * hours}]
 
 
-def _price_fixed(pkg, f):
+def _price_fixed(pkg: Pkg, f: Fields) -> LineItems:
     return [{"label": pkg["name"], "amount": pkg["fixed"]}]
 
 
-def _price_per_mile(pkg, f):
+def _price_per_mile(pkg: Pkg, f: Fields) -> LineItems:
     miles = max(0, _int(f.get("miles")))
     calc = round(miles * pkg["perMile"], 2)
     min_charge = pkg.get("minCharge", 0)
@@ -112,7 +118,7 @@ def _price_per_mile(pkg, f):
     return [{"label": f"{pkg['name']} \u2014 {miles} mi \u00d7 \u00a3{pkg['perMile']}{suffix}", "amount": charged}]
 
 
-def _price_per_mile_drops(pkg, f):
+def _price_per_mile_drops(pkg: Pkg, f: Fields) -> LineItems:
     miles = max(0, _int(f.get("miles")))
     items = [{"label": f"{pkg['name']} \u2014 {miles} mi \u00d7 \u00a3{pkg['perMile']}", "amount": round(miles * pkg["perMile"], 2)}]
     drops = max(0, _int(f.get("extraDrops")))
@@ -121,7 +127,7 @@ def _price_per_mile_drops(pkg, f):
     return items
 
 
-def _price_daily(pkg, f):
+def _price_daily(pkg: Pkg, f: Fields) -> LineItems:
     days = max(1, _int(f.get("days"), 1))
     return [{"label": f"{pkg['name']} \u2014 {days} day(s) \u00d7 \u00a3{pkg['daily']}", "amount": pkg["daily"] * days}]
 
@@ -131,7 +137,7 @@ def _price_contract(pkg, f):
     return [{"label": f"{pkg['name']} \u2014 {months} month(s) \u00d7 \u00a3{pkg['monthly']}", "amount": pkg["monthly"] * months}]
 
 
-def _price_stairs(f):
+def _price_stairs(f: Fields) -> LineItems:
     flights = max(0, _int(f.get("stairs")))
     if flights > 0:
         return [{"label": f"Stairs ({flights} flight(s) \u00d7 \u00a325)", "amount": flights * 25}]
@@ -149,7 +155,7 @@ _PRICERS = {
 }
 
 
-def compute_quote(pkg, fields):
+def compute_quote(pkg: Optional[Pkg], fields: Optional[Fields]) -> Dict[str, Any]:
     """Return dict {subtotal, vat, total, breakdown:[{label,amount}]}.
 
     Pricing per package type is delegated to a small pure helper (see _PRICERS),
@@ -166,7 +172,7 @@ def compute_quote(pkg, fields):
     return {"subtotal": subtotal, "vat": vat, "total": total, "breakdown": breakdown}
 
 
-def slots_conflict(a, b):
+def slots_conflict(a: str, b: str) -> bool:
     if a == b:
         return True
     if a.startswith("Full Day") or b.startswith("Full Day"):

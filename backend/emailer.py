@@ -4,6 +4,7 @@ to the caller - failures are logged only.
 """
 import os
 import logging
+from typing import Any, Dict, List, Optional
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 
@@ -11,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 # Read at call-time (not import-time) so config is independent of import order
 # vs. load_dotenv() in server.py.
-def _cfg(key, default=""):
+def _cfg(key: str, default: str = "") -> str:
     return os.environ.get(key, default)
 
 
@@ -21,14 +22,14 @@ BRIGHT = "#0277D6"
 SKY = "#EAF7FF"
 
 
-def _gbp(n):
+def _gbp(n: Any) -> str:
     try:
         return "\u00a3{:,.2f}".format(float(n))
     except (TypeError, ValueError):
         return "\u00a30.00"
 
 
-def _rows(breakdown):
+def _rows(breakdown: Optional[List[Dict[str, Any]]]) -> str:
     out = []
     for x in breakdown or []:
         out.append(
@@ -38,7 +39,7 @@ def _rows(breakdown):
     return "".join(out)
 
 
-def _send(to_email, subject, html):
+def _send(to_email: str, subject: str, html: str) -> bool:
     sendgrid_api_key = _cfg("SENDGRID_API_KEY")
     from_email = _cfg("FROM_EMAIL", "info@streamvans.com")
     from_name = _cfg("FROM_NAME", "StreamVans Ltd")
@@ -66,17 +67,20 @@ def _send(to_email, subject, html):
         return False
 
 
-def _shell(title, intro, booking, status_badge):
+def _bank_block(b: Dict[str, Any]) -> str:
+    if b.get("paymentChoice") != "Bank transfer":
+        return ""
+    return (
+        f"<div style='background:{SKY};border-radius:10px;padding:14px 16px;margin-top:16px;font-size:13px;color:#12213A'>"
+        f"<strong style='color:{BRAND}'>Bank Transfer Details</strong><br/>"
+        f"Account Name: StreamVans Ltd<br/>Sort Code: 04-06-05<br/>Account Number: 30391919<br/>"
+        f"Reference: {b.get('id')}</div>"
+    )
+
+
+def _shell(title: str, intro: str, booking: Dict[str, Any], status_badge: str) -> str:
     b = booking
-    pay_method = b.get("paymentChoice", "")
-    bank_block = ""
-    if pay_method == "Bank transfer":
-        bank_block = (
-            f"<div style='background:{SKY};border-radius:10px;padding:14px 16px;margin-top:16px;font-size:13px;color:#12213A'>"
-            f"<strong style='color:{BRAND}'>Bank Transfer Details</strong><br/>"
-            f"Account Name: StreamVans Ltd<br/>Sort Code: 04-06-05<br/>Account Number: 30391919<br/>"
-            f"Reference: {b.get('id')}</div>"
-        )
+    bank_block = _bank_block(b)
     return f"""\
 <!DOCTYPE html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 0">
@@ -124,7 +128,7 @@ def _shell(title, intro, booking, status_badge):
 </td></tr></table></body></html>"""
 
 
-def send_booking_confirmation(booking):
+def send_booking_confirmation(booking: Dict[str, Any]) -> bool:
     badge = (
         f"<span style='display:inline-block;background:#fef3c7;color:#92400e;font-size:12px;"
         f"font-weight:700;padding:6px 12px;border-radius:999px'>Status: {booking.get('status')}</span>"
@@ -138,7 +142,7 @@ def send_booking_confirmation(booking):
     return _send(booking.get("email"), f"StreamVans Booking {booking.get('id')} received", html)
 
 
-def send_payment_confirmation(booking):
+def send_payment_confirmation(booking: Dict[str, Any]) -> bool:
     badge = (
         "<span style='display:inline-block;background:#dcfce7;color:#166534;font-size:12px;"
         "font-weight:700;padding:6px 12px;border-radius:999px'>Payment received &bull; Confirmed</span>"
@@ -169,26 +173,21 @@ ADMIN_EVENTS = {
 }
 
 
-def _admin_row(label, value):
+def _admin_row(label: str, value: Any) -> str:
     return (f"<tr><td style='padding:5px 0;color:#64748b;font-size:13px;width:150px;vertical-align:top'>{label}</td>"
             f"<td style='padding:5px 0;color:#12213A;font-size:13px'><strong>{value if (value not in (None, '')) else '-'}</strong></td></tr>")
 
 
-def send_admin_notification(booking, event):
-    """Notify the business (ADMIN_EMAIL) for every booking lifecycle event."""
-    cfg = ADMIN_EVENTS.get(event)
-    if not cfg:
-        return False
-    title, bg, color, intro = cfg
-    b = booking or {}
-    badge = (f"<span style='display:inline-block;background:{bg};color:{color};font-size:12px;"
-             f"font-weight:700;padding:6px 12px;border-radius:999px'>{title}</span>")
-    breakdown_rows = "".join(
+def _admin_breakdown_rows(b: Dict[str, Any]) -> str:
+    return "".join(
         f"<tr><td style='padding:4px 0;color:#64748b;font-size:13px'>{x.get('label','')}</td>"
         f"<td style='padding:4px 0;text-align:right;color:#12213A;font-size:13px'>{_gbp(x.get('amount'))}</td></tr>"
         for x in (b.get("breakdown") or [])
     )
-    rows = "".join([
+
+
+def _admin_detail_rows(b: Dict[str, Any]) -> str:
+    return "".join([
         _admin_row("Booking Ref", b.get("id")),
         _admin_row("Status", b.get("status")),
         _admin_row("Payment", f"{b.get('paymentChoice','-')} &bull; {b.get('paymentStatus','unpaid')}"),
@@ -202,7 +201,10 @@ def send_admin_notification(booking, event):
         _admin_row("Notes", b.get("notes")),
         _admin_row("Created by", b.get("createdBy")),
     ])
-    html = f"""\
+
+
+def _admin_html(title: str, badge: str, intro: str, b: Dict[str, Any]) -> str:
+    return f"""\
 <!DOCTYPE html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 0"><tr><td align="center">
 <table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(18,33,58,0.12)">
@@ -213,9 +215,9 @@ def send_admin_notification(booking, event):
     {badge}
     <h1 style="margin:14px 0 6px;color:{NAVY};font-size:19px">{title}</h1>
     <p style="margin:0 0 18px;color:#475569;font-size:14px;line-height:1.6">{intro}</p>
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{rows}</table>
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{_admin_detail_rows(b)}</table>
     <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0"/>
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{breakdown_rows}
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{_admin_breakdown_rows(b)}
       <tr><td style="padding:5px 0;color:#475569;font-size:13px">Subtotal excl. VAT</td>
           <td style="padding:5px 0;text-align:right;color:#12213A;font-size:13px">{_gbp(b.get('subtotal'))}</td></tr>
       <tr><td style="padding:5px 0;color:#475569;font-size:13px">VAT @ 20%</td>
@@ -228,16 +230,27 @@ def send_admin_notification(booking, event):
     <p style="margin:20px 0 0;color:#94a3b8;font-size:12px">Reference: {b.get('id')} &bull; Sent automatically by the StreamVans website.</p>
   </td></tr>
 </table></td></tr></table></body></html>"""
+
+
+def send_admin_notification(booking: Dict[str, Any], event: str) -> bool:
+    """Notify the business (ADMIN_EMAIL) for every booking lifecycle event."""
+    cfg = ADMIN_EVENTS.get(event)
+    if not cfg:
+        return False
+    title, bg, color, intro = cfg
+    b = booking or {}
+    badge = (f"<span style='display:inline-block;background:{bg};color:{color};font-size:12px;"
+             f"font-weight:700;padding:6px 12px;border-radius:999px'>{title}</span>")
     subject = f"[StreamVans Admin] {title} \u2014 {b.get('id','')} ({b.get('customerName','') or 'Customer'})"
-    return _send(_cfg("ADMIN_EMAIL", "info@streamvans.com"), subject, html)
+    return _send(_cfg("ADMIN_EMAIL", "info@streamvans.com"), subject, _admin_html(title, badge, intro, b))
 
 
-def _quote_row(label, value):
+def _quote_row(label: str, value: Any) -> str:
     return (f"<tr><td style='padding:6px 0;color:#475569;font-size:14px;width:160px'>{label}</td>"
             f"<td style='padding:6px 0;color:#12213A;font-size:14px'><strong>{value or '-'}</strong></td></tr>")
 
 
-def send_quote_request(q, to_business=True):
+def send_quote_request(q: Dict[str, Any], to_business: bool = True) -> bool:
     """Send the quote request: notify the business and/or acknowledge the customer."""
     rows = "".join([
         _quote_row("Name", q.get("name")),

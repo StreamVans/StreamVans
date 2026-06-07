@@ -18,6 +18,20 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-07 (e) — 2nd code-review pass
+- **Backend refactors (behaviour-preserving, 27 tests green):** added type hints across
+  `pricing.py` & `emailer.py`; extracted `_bank_block` + admin email builders
+  (`_admin_detail_rows`, `_admin_breakdown_rows`, `_admin_html`) to shorten long functions;
+  refactored `stripe_webhook()` with guard clauses + shared `_finalize_paid_booking()` helper
+  (cut nesting 5→2 and added the previously-missing admin payment_success email on webhook).
+- **Frontend refactors:** `Availability.jsx` — extracted `buildMonthCells()` util + `dayCellClass()`
+  helper (removed nested ternary); `BookingForm.jsx` — extracted `booking/bookingHelpers.js`
+  (`buildFields`, `validateStep`, `stepError`, `buildReceiptText`) to cut complexity;
+  `DynamicFields.jsx` — refactored to a per-type builder dispatch map. Booking flow re-verified E2E.
+- **Not changed (false positives):** `backend_test.py` `is not None` (correct PEP8 idiom); hook-dep
+  warnings that list effect-local vars/globals (e.g. `URLSearchParams`, `active`, `el`) — adding them
+  would be incorrect and the linter confirms no real issue.
+
 ### 2026-06-07 (d)
 - Hero restructured to a full-width stacked layout: heading on top, with a new full-width
   AI-generated **car + van** banner image (`/fleet/hero-car-van.jpg`) directly under the H1.
