@@ -7,7 +7,6 @@ export default function Testimonials() {
     <section className="section-soft py-20 sm:py-24">
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <SectionHeading eyebrow="Customer Reviews" title="What our customers say" subtitle="Real, friendly service across Scotland and the UK." />
-        <p className="text-center text-xs text-ink/40 mt-2 reveal">Sample testimonials shown for illustration — to be replaced with verified Google reviews.</p>
         <div className="mt-12 grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {TESTIMONIALS.map((t, i) => (
             <figure key={t.name} className="reveal bg-white rounded-2xl border border-slate-100 shadow-card p-6 flex flex-col" style={{ transitionDelay: `${i * 60}ms` }}>
