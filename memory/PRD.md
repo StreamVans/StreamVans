@@ -18,7 +18,19 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
-### 2026-06-07 (b)
+### 2026-06-07 (d)
+- Hero restructured to a full-width stacked layout: heading on top, with a new full-width
+  AI-generated **car + van** banner image (`/fleet/hero-car-van.jpg`) directly under the H1.
+- Replaced the director photo with the user's attached professional headshot.
+- **Code-review fixes**: removed hardcoded staff secret from tests (now loaded from .env);
+  refactored `pricing.py compute_quote()` and `mock.js computeQuote()` into per-type pure helpers
+  (added `tests/test_pricing.py`, 12 tests); stable React keys; removed nested ternaries.
+- **Component split (maintainability)**: `BookingForm.jsx` → `/components/booking/*`
+  (Stepper, Step1–7, BookingSummary, DynamicFields, bookingShared); `StaffPortal.jsx` →
+  `/components/staff/*` (StaffLogin, StatsCards, TodaysBookings, BlockManager, BookingsTable).
+  Verified behaviour-preserving by frontend testing agent (8/8 checks, 100%).
+
+### 2026-06-07 (c)
 - Added homepage "Meet Our Director" section (between Why Choose Us and Fleet/Reviews) —
   `components/home/MeetDirector.jsx`, data in `content.js` (DIRECTOR). Director photo extracted
   from the user-uploaded .mov (clean 0.4s frame) → `/app/frontend/public/director.jpg`.
