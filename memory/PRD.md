@@ -18,6 +18,24 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-08 (fork) — Logo, testimonials, deposit payments + email diagnosis
+- **Logo:** replaced brand mark with user-supplied StreamVans van lockup, served locally at
+  `/streamvans-logo.png` (`mock.js` BRAND.logo). Header/Footer tiles enlarged to h-12 rounded white tiles.
+- **Testimonials:** removed the "Sample testimonials shown for illustration…" disclaimer line.
+- **Deposit / partial online payments (NEW):** at Step-7 confirmation, card payers choose
+  **Pay full / Pay 30% deposit / Pay custom amount** (`PayOnlineOptions` in `StepConfirmation.jsx`).
+  Custom must be ≥ 30% deposit and ≤ total. Backend `create_checkout` validates the amount
+  (`DEPOSIT_RATE=0.30`, 400 on out-of-range) and charges the chosen amount. On success,
+  `_apply_payment_to_booking()` marks booking `paid` (full) or `deposit_paid` with
+  `amountPaid`/`balanceDue` (balance collected on-site). Deposit-aware customer + admin emails
+  (`_deposit_block` in `emailer.py`). Card-only; bank transfer unchanged. Tested: backend curl
+  (full/deposit/below/above) + frontend 8/8 (iteration_3.json).
+- **Email deliverability diagnosis (NOT a code bug):** payment confirmations to info@streamvans.com
+  not arriving because **SendGrid domain authentication (DKIM/SPF) for streamvans.com is NOT set up**
+  (`valid:false`; 3 CNAMEs missing in DNS). SendGrid accepts (202) but same-domain self-addressed
+  mail is dropped/junked without DKIM. ACTION ON USER: add CNAMEs `em5683`,`s1._domainkey`,
+  `s2._domainkey` → SendGrid targets (account u108501602.wl103.sendgrid.net), then revalidate.
+
 ### 2026-06-07 (e) — 2nd code-review pass
 - **Backend refactors (behaviour-preserving, 27 tests green):** added type hints across
   `pricing.py` & `emailer.py`; extracted `_bank_block` + admin email builders
