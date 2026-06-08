@@ -12,7 +12,8 @@ function PayOnlineOptions({ total, paying, payOnline }) {
   const customVal = parseFloat(custom);
   const customValid = !isNaN(customVal) && customVal >= deposit - 0.001 && customVal <= total + 0.001;
 
-  const amount = mode === "full" ? total : mode === "deposit" ? deposit : customVal;
+  const amountByMode = { full: total, deposit, custom: customVal };
+  const amount = amountByMode[mode];
   const canPay = mode !== "custom" || customValid;
 
   const options = [
