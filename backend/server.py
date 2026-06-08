@@ -46,6 +46,7 @@ JWT_ALGO = "HS256"
 STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
 STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD", "StreamVans2026!")
 STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
+DEPOSIT_RATE = 0.30  # minimum online deposit = 30% of the booking total
 
 app = FastAPI(title="StreamVans Ltd API")
 api_router = APIRouter(prefix="/api")
@@ -124,6 +125,8 @@ class BlockInput(BaseModel):
 class CheckoutInput(BaseModel):
     bookingId: str
     origin_url: str
+    amount: Optional[float] = None   # amount to charge now (deposit/custom); None = full total
+    paymentType: str = "full"        # full | deposit | custom
 
 
 class QuoteRequestInput(BaseModel):
@@ -415,18 +418,36 @@ async def create_checkout(data: CheckoutInput, request: Request):
         raise HTTPException(status_code=404, detail="Booking not found")
 
     amount = float(booking["total"])  # server-side amount, never from frontend
+    booking_total = round(amount, 2)
+    deposit_min = round(booking_total * DEPOSIT_RATE, 2)
+
+    # Decide how much to charge now. Defaults to the full total.
+    pay_now = booking_total
+    payment_type = "full"
+    if data.amount is not None:
+        pay_now = round(float(data.amount), 2)
+        payment_type = data.paymentType if data.paymentType in ("deposit", "custom") else "custom"
+        if pay_now < deposit_min - 0.01:
+            raise HTTPException(status_code=400,
+                                detail=f"Minimum payment is the 30% deposit (\u00a3{deposit_min:.2f}).")
+        if pay_now > booking_total + 0.01:
+            raise HTTPException(status_code=400, detail="Payment cannot exceed the booking total.")
+    is_deposit = pay_now + 0.01 < booking_total
+
     origin = data.origin_url.rstrip("/")
     success_url = f"{origin}/?session_id={{CHECKOUT_SESSION_ID}}#booking"
     cancel_url = f"{origin}/#booking"
-    metadata = {"bookingId": booking["id"], "email": booking["email"]}
+    metadata = {"bookingId": booking["id"], "email": booking["email"],
+                "paymentType": payment_type, "isDeposit": str(is_deposit)}
 
     stripe_checkout = get_stripe(request)
-    req = CheckoutSessionRequest(amount=amount, currency="gbp",
+    req = CheckoutSessionRequest(amount=pay_now, currency="gbp",
                                  success_url=success_url, cancel_url=cancel_url, metadata=metadata)
     session: CheckoutSessionResponse = await stripe_checkout.create_checkout_session(req)
 
     txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session.session_id,
-           "bookingId": booking["id"], "email": booking["email"], "amount": amount,
+           "bookingId": booking["id"], "email": booking["email"], "amount": pay_now,
+           "bookingTotal": booking_total, "paymentType": payment_type, "isDeposit": is_deposit,
            "currency": "gbp", "metadata": metadata, "payment_status": "initiated", "status": "open"}
     await db.payment_transactions.insert_one(txn)
     return {"url": session.url, "session_id": session.session_id}
@@ -448,11 +469,7 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
         {"$set": {"payment_status": status.payment_status, "status": status.status, "updatedAt": now_iso()}},
     )
     if status.payment_status == "paid" and not already_paid:
-        await db.bookings.update_one(
-            {"id": txn["bookingId"]},
-            {"$set": {"paymentStatus": "paid", "status": "Confirmed"}},
-        )
-        booking = await db.bookings.find_one({"id": txn["bookingId"]})
+        booking = await _apply_payment_to_booking(txn)
         if booking:
             background_tasks.add_task(send_payment_confirmation, clean(booking))
             background_tasks.add_task(send_admin_notification, clean(booking), "payment_success")
@@ -468,13 +485,29 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
             "amount_total": status.amount_total, "currency": status.currency}
 
 
-async def _finalize_paid_booking(booking_id: str) -> None:
-    """Mark a booking paid/confirmed and send customer + admin emails."""
-    await db.bookings.update_one(
-        {"id": booking_id},
-        {"$set": {"paymentStatus": "paid", "status": "Confirmed"}},
-    )
-    booking = await db.bookings.find_one({"id": booking_id})
+async def _apply_payment_to_booking(txn: dict) -> Optional[dict]:
+    """Mark a booking paid (or deposit-paid) based on the txn amount; return the booking."""
+    booking = await db.bookings.find_one({"id": txn["bookingId"]})
+    if not booking:
+        return None
+    total = round(float(booking.get("total") or 0), 2)
+    paid = round(float(txn.get("amount") or total), 2)
+    is_deposit = paid + 0.01 < total
+    update = {
+        "amountPaid": paid,
+        "balanceDue": round(max(total - paid, 0), 2),
+        "paymentStatus": "deposit_paid" if is_deposit else "paid",
+        "paymentType": txn.get("paymentType", "full"),
+        "status": "Confirmed",
+    }
+    await db.bookings.update_one({"id": txn["bookingId"]}, {"$set": update})
+    booking.update(update)
+    return clean(booking)
+
+
+async def _finalize_paid_booking(txn: dict) -> None:
+    """Mark a booking paid/confirmed and send customer + admin emails (webhook path)."""
+    booking = await _apply_payment_to_booking(txn)
     if not booking:
         return
     try:
@@ -506,7 +539,7 @@ async def stripe_webhook(request: Request):
         {"$set": {"payment_status": event.payment_status, "updatedAt": now_iso()}},
     )
     if event.payment_status == "paid":
-        await _finalize_paid_booking(txn["bookingId"])
+        await _finalize_paid_booking(txn)
     return {"received": True}
 
 

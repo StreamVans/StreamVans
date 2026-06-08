@@ -67,6 +67,24 @@ def _send(to_email: str, subject: str, html: str) -> bool:
         return False
 
 
+def _deposit_block(b: Dict[str, Any]) -> str:
+    """Shown only when a partial (deposit) payment leaves a balance outstanding."""
+    try:
+        balance = float(b.get("balanceDue") or 0)
+    except (TypeError, ValueError):
+        balance = 0.0
+    if balance <= 0.009:
+        return ""
+    return (
+        f"<table width='100%' style='margin-top:10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px'>"
+        f"<tr><td style='padding:12px 16px 4px;color:#9a3412;font-size:13px'>Deposit paid now</td>"
+        f"<td style='padding:12px 16px 4px;text-align:right;color:#166534;font-weight:800;font-size:16px'>{_gbp(b.get('amountPaid'))}</td></tr>"
+        f"<tr><td style='padding:0 16px 12px;color:#9a3412;font-size:13px'>Balance due on-site / on completion</td>"
+        f"<td style='padding:0 16px 12px;text-align:right;color:#9a3412;font-weight:800;font-size:16px'>{_gbp(balance)}</td></tr>"
+        f"</table>"
+    )
+
+
 def _bank_block(b: Dict[str, Any]) -> str:
     if b.get("paymentChoice") != "Bank transfer":
         return ""
@@ -118,6 +136,7 @@ def _shell(title: str, intro: str, booking: Dict[str, Any], status_badge: str) -
       <td style="padding:14px 16px;color:{NAVY};font-weight:700;font-size:15px">Total to Pay</td>
       <td style="padding:14px 16px;text-align:right;color:{BRAND};font-weight:800;font-size:20px">{_gbp(b.get('total'))}</td>
     </tr></table>
+    {_deposit_block(b)}
     {bank_block}
     <p style="margin:22px 0 0;color:#94a3b8;font-size:12px;line-height:1.6">
       StreamVans Ltd &bull; Dundee &bull; Scotland &bull; UK-wide Service<br/>
@@ -143,6 +162,24 @@ def send_booking_confirmation(booking: Dict[str, Any]) -> bool:
 
 
 def send_payment_confirmation(booking: Dict[str, Any]) -> bool:
+    try:
+        balance = float(booking.get("balanceDue") or 0)
+    except (TypeError, ValueError):
+        balance = 0.0
+    is_deposit = booking.get("paymentStatus") == "deposit_paid" or balance > 0.009
+    if is_deposit:
+        badge = (
+            "<span style='display:inline-block;background:#ffedd5;color:#9a3412;font-size:12px;"
+            "font-weight:700;padding:6px 12px;border-radius:999px'>Deposit received &bull; Booking held</span>"
+        )
+        html = _shell(
+            "Deposit received \u2014 your booking is held!",
+            "Thank you \u2014 your deposit has been received and your booking is confirmed. "
+            "The remaining balance is payable on-site or on completion. Our team will be in touch ahead of your service date.",
+            booking, badge,
+        )
+        return _send(booking.get("email"), f"StreamVans Booking {booking.get('id')} \u2014 deposit received", html)
+
     badge = (
         "<span style='display:inline-block;background:#dcfce7;color:#166534;font-size:12px;"
         "font-weight:700;padding:6px 12px;border-radius:999px'>Payment received &bull; Confirmed</span>"
@@ -227,6 +264,7 @@ def _admin_html(title: str, badge: str, intro: str, b: Dict[str, Any]) -> str:
       <td style="padding:12px 16px;color:{NAVY};font-weight:700;font-size:14px">Total</td>
       <td style="padding:12px 16px;text-align:right;color:{BRAND};font-weight:800;font-size:18px">{_gbp(b.get('total'))}</td>
     </tr></table>
+    {_deposit_block(b)}
     <p style="margin:20px 0 0;color:#94a3b8;font-size:12px">Reference: {b.get('id')} &bull; Sent automatically by the StreamVans website.</p>
   </td></tr>
 </table></td></tr></table></body></html>"""

@@ -1,0 +1,24 @@
+{
+  "summary": "Frontend-only verification of the new Step-7 'Choose how much to pay online' deposit/custom feature on the StreamVans booking wizard. Drove the full 7-step booking (Vehicle Rental -> Transit Van -> addresses -> 2026-06-22 default slot -> customer -> review -> 'Pay online' + all 4 policy checkboxes -> confirm). On Step 7 the pay-online-options panel renders with all three radios (pay-mode-full / pay-mode-deposit / pay-mode-custom). Total = £88.80, deposit row shows £26.64 (exact 30% of 88.80). Pay button label updates per selection: Full -> 'Pay £88.80 Online', Deposit -> 'Pay £26.64 Online'. Custom input prefills with the 30% deposit (26.64). Below-deposit (£1) and above-total (£99999) values both render pay-custom-error 'Enter an amount between £26.64 (30% deposit) and £88.80.' and disable the pay-online-btn (label switches to 'Enter a valid amount'). A valid custom value (e.g. £53.28) clears the error, enables the button and updates the label correctly. Clicking pay with deposit selected redirected to https://checkout.stripe.com/... showing US$36.89 / £26.64 - stopped immediately, no card details entered.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/test_reports/iteration_3.json"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "StepConfirmation.jsx PayOnlineOptions uses local useState seeded from props.total. If the user switches to custom, edits the field, then switches modes (full/deposit/custom) the prefilled custom value persists - acceptable, but consider re-seeding when leaving/entering custom for cleaner UX. Not a bug.",
+    "Validation tolerance is +/- 0.001 (deposit-0.001, total+0.001) which is fine for GBP cents. Backend mirrors this with its own 30%/total check (verified by main agent via curl).",
+    "When mode='full', payOnline is invoked with amount=null (full charge); deposit/custom pass round2(amount) - consistent with BookingForm.payOnline / createCheckout contract."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped per request)", "frontend": "100% (8/8 checks)"},
+  "test_credentials": "No login needed for booking flow.",
+  "seed_data_creation": "Created one TEST booking via the wizard (Vehicle Rental -> Transit Van, 2026-06-22, customer 'TEST Deposit User' / TEST_deposit@example.com). The booking reached Step 7 with paymentChoice='Pay online' and was redirected to Stripe checkout for £26.64 (deposit) - NO actual card payment completed.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All deposit-feature data-testids resolve as expected (pay-online-options, pay-mode-full/deposit/custom, pay-custom-input, pay-custom-error, pay-online-btn). To re-run: open the home page, click 'Book Online' (the in-page anchor jump alone is not enough to mount the booking section above the fold on a fresh tab - clicking the Book Online CTA reliably scrolls to it), complete the 7 steps with paymentChoice='Pay online' + all 4 agree-* checkboxes, then exercise the radios. Stripe keys are LIVE - only verify the redirect URL contains 'checkout.stripe.com' and STOP; do not type any card data.",
+  "rca of the issue": "No bugs found - new deposit/custom payment UI and its validations + Stripe redirect all work as specified."
+}

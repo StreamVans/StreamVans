@@ -21,9 +21,14 @@ export const notifyBookingStarted = (payload) =>
 export const getBooking = (id) => http.get(`/bookings/${id}`).then((r) => r.data);
 
 // ---- payments ----
-export const createCheckout = (bookingId) =>
+export const createCheckout = (bookingId, amount = null, paymentType = "full") =>
   http
-    .post("/payments/checkout/session", { bookingId, origin_url: window.location.origin })
+    .post("/payments/checkout/session", {
+      bookingId,
+      origin_url: window.location.origin,
+      amount,
+      paymentType,
+    })
     .then((r) => r.data);
 
 export const getCheckoutStatus = (sessionId) =>

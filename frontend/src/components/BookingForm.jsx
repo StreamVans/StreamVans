@@ -107,15 +107,16 @@ export default function BookingForm() {
     }
   };
 
-  const payOnline = async () => {
+  const payOnline = async (amount = null, paymentType = "full") => {
     if (!confirmed) return;
     setPaying(true);
     try {
-      const { url } = await createCheckout(confirmed.id);
+      const { url } = await createCheckout(confirmed.id, amount, paymentType);
       if (url) window.location.href = url;
       else toast.error("Could not start payment.");
     } catch (err) {
-      toast.error("Payment could not be started. Please try again.");
+      const msg = err?.response?.data?.detail;
+      toast.error(typeof msg === "string" ? msg : "Payment could not be started. Please try again.");
       setPaying(false);
     }
   };
