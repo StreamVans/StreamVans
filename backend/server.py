@@ -460,7 +460,16 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
         raise HTTPException(status_code=404, detail="Transaction not found")
 
     stripe_checkout = get_stripe(request)
-    status: CheckoutStatusResponse = await stripe_checkout.get_checkout_status(session_id)
+    try:
+        status: CheckoutStatusResponse = await stripe_checkout.get_checkout_status(session_id)
+    except Exception as e:  # noqa: BLE001
+        # A failed lookup (expired/unknown session, transient Stripe/proxy error, or a
+        # key/account mismatch) must never 500 the return-from-payment poll. Fall back to
+        # the last known status stored locally so the frontend can degrade gracefully.
+        logger.warning("Stripe status lookup failed for %s: %s", session_id, e)
+        return {"status": txn.get("status", "open"),
+                "payment_status": txn.get("payment_status", "initiated"),
+                "amount_total": None, "currency": txn.get("currency", "gbp")}
 
     # Only update + flip booking once (idempotent)
     already_paid = txn.get("payment_status") == "paid"

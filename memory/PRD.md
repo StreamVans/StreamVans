@@ -18,6 +18,18 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-08 (fork) — Stripe status 500 hardening + code-review pass
+- **Bug fix (prod 500):** `checkout_status` now wraps `get_checkout_status()` in try/except —
+  a failed/expired/unknown Stripe session (or key/account mismatch) returns the last-known local
+  txn status (HTTP 200) instead of bubbling to a 500. Verified by reproducing the exact
+  "No such checkout.session" scenario via a ghost txn → now 200.
+- **Root cause of prod payment failure (CONFIG, user action):** production created `cs_test_…`
+  sessions → production `STRIPE_API_KEY` is a TEST key, not the live `sk_live_` secret. User must
+  set the live SECRET key in the deployment Stripe field (publishable `pk_live_` is NOT used).
+- **Code-review pass:** applied only the one safe fix (StepConfirmation nested ternary → lookup map);
+  React Hook-deps / `is`-literal / complexity findings confirmed false-positives or high-regression
+  refactors and intentionally skipped.
+
 ### 2026-06-08 (fork) — Logo, testimonials, deposit payments + email diagnosis
 - **Logo:** replaced brand mark with user-supplied StreamVans van lockup, served locally at
   `/streamvans-logo.png` (`mock.js` BRAND.logo). Header/Footer tiles enlarged to h-12 rounded white tiles.
