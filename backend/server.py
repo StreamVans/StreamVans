@@ -198,8 +198,9 @@ async def health():
 
 @api_router.get("/config")
 async def config():
+    stripe_mode = "live" if STRIPE_API_KEY.startswith("sk_live") else "test"
     return {"categories": CATEGORIES, "packages": PACKAGES, "resources": RESOURCES,
-            "timeSlots": TIME_SLOTS, "vatRate": VAT_RATE}
+            "timeSlots": TIME_SLOTS, "vatRate": VAT_RATE, "stripeMode": stripe_mode}
 
 
 @api_router.post("/auth/staff/login")
