@@ -18,6 +18,15 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-09 (fork) — Instant Quote live pricing + /api/config stripeMode
+- **"Get your instant quote" now calculates a live price** using the SAME engine as online
+  booking (`computeQuote` + `DynamicFields` from `mock.js`/`booking/`). QuoteForm.jsx rebuilt:
+  category → package → dynamic fields → live breakdown + subtotal + VAT@20% + total. Keeps the
+  email-quote request (now includes the estimate) and adds a "Book Online" CTA. Verified live on
+  /quote (Rental £48, Removals 2h £120). Frontend-only; reuses tested pricing logic.
+- **/api/config now returns `stripeMode`** ("live"/"test") so production Stripe mode is verifiable
+  at https://streamvans.com/api/config after redeploy (diagnostic for the test-key issue).
+
 ### 2026-06-08 (fork) — Stripe status 500 hardening + code-review pass
 - **Bug fix (prod 500):** `checkout_status` now wraps `get_checkout_status()` in try/except —
   a failed/expired/unknown Stripe session (or key/account mismatch) returns the last-known local
