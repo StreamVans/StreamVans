@@ -41,8 +41,8 @@ export const DIRECTOR = {
   role: "Founder & Director, StreamVans Ltd",
   photo: "/director.jpg",
   bio: [
-    "Dr. Leonard Maxwell Livingstone is the Founder and Director of StreamVans Ltd. With extensive experience in project management, logistics coordination, business operations, and customer service, he established StreamVans to provide reliable, affordable, and professional transport solutions across Scotland and the United Kingdom.",
-    "Holding a PhD and professional project management qualifications, Leonard combines strategic leadership with a practical commitment to customer satisfaction. His vision is to build StreamVans into one of the UK's most trusted transport, removals, vehicle hire, and logistics service providers.",
+    "Dr. Leonard M. Livingstone is the CEO and Director of StreamVans Ltd. With extensive experience in project management, logistics coordination, business operations, and customer service, he established StreamVans to provide reliable, affordable, and professional transport solutions across Scotland and the United Kingdom.",
+    "Holding a PhD in Energy Economics & Policy from the University of Dundee and professional project management qualifications, Leonard combines strategic leadership with a practical commitment to customer satisfaction. His vision is to build StreamVans into one of the UK's most trusted transport, removals, vehicle hire, and logistics service providers.",
     "At StreamVans, every customer is treated with professionalism, integrity, and respect. Whether supporting a family move, a business delivery, or a vehicle transport service, Leonard and his team are committed to delivering dependable solutions and exceptional customer service.",
   ],
   quote: "Our goal is simple: to provide reliable transport services that customers can trust every time.",
