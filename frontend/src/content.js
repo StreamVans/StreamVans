@@ -46,6 +46,12 @@ export const DIRECTOR = {
     "At StreamVans, every customer is treated with professionalism, integrity, and respect. Whether supporting a family move, a business delivery, or a vehicle transport service, Leonard and his team are committed to delivering dependable solutions and exceptional customer service.",
   ],
   quote: "Our goal is simple: to provide reliable transport services that customers can trust every time.",
+  credentials: [
+    "PhD & Project-Management Qualified",
+    "Fully Insured Operations",
+    "Scotland & UK-Wide Service",
+    "Customer-First Guarantee",
+  ],
 };
 
 export const TRUST_BADGES = [

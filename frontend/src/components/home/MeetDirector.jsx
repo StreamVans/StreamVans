@@ -1,4 +1,5 @@
-import { Quote, BadgeCheck } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Quote, BadgeCheck, ShieldCheck, ArrowRight } from "lucide-react";
 import { DIRECTOR } from "../../content";
 
 export default function MeetDirector() {
@@ -40,6 +41,20 @@ export default function MeetDirector() {
               </blockquote>
               <figcaption className="relative mt-4 text-sky text-sm font-semibold">— {DIRECTOR.name}</figcaption>
             </figure>
+
+            <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="director-credentials">
+              {DIRECTOR.credentials.map((c) => (
+                <div key={c} className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-sky/50 px-4 py-3">
+                  <ShieldCheck className="h-5 w-5 text-bright shrink-0" />
+                  <span className="text-sm font-medium text-navy">{c}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6 flex flex-col sm:flex-row gap-3">
+              <Link to="/quote" data-testid="director-quote-cta" className="btn-shimmer inline-flex items-center justify-center gap-2 bg-brand hover:bg-navy text-white font-semibold px-6 py-3.5 rounded-xl transition-colors shadow-brand">Get a Free Quote <ArrowRight className="h-5 w-5" /></Link>
+              <Link to="/book" data-testid="director-book-cta" className="inline-flex items-center justify-center gap-2 border border-brand text-brand hover:bg-sky font-semibold px-6 py-3.5 rounded-xl transition-colors">Book Online</Link>
+            </div>
           </div>
         </div>
       </div>
