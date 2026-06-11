@@ -37,8 +37,8 @@ export const BUSINESS_INFO = {
 };
 
 export const DIRECTOR = {
-  name: "Dr. Leonard Maxwell Livingstone",
-  role: "Founder & Director, StreamVans Ltd",
+  name: "Dr. Leonard M. Livingstone",
+  role: "CEO & Director, StreamVans Ltd",
   photo: "/director.jpg",
   bio: [
     "Dr. Leonard M. Livingstone is the CEO and Director of StreamVans Ltd. With extensive experience in project management, logistics coordination, business operations, and customer service, he established StreamVans to provide reliable, affordable, and professional transport solutions across Scotland and the United Kingdom.",
