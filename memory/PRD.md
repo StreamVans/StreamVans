@@ -18,6 +18,20 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-13 (fork) — Phase 2 polish: cancel/refund, withdraw bid, bid expiry
+- **Customer cancel job** (`POST /api/jobs/{id}/cancel?token=`): open → cancelled (all bids declined);
+  paid pre-completion → cancelled + `refundStatus="due"`, `payoutStatus="cancelled"` (driver NOT paid,
+  notified by email); completed → 400. JobManage shows a Cancel button + cancelled/refund banner.
+- **Driver withdraw bid** (`DELETE /api/jobs/{id}/bids/me`) on open jobs only; decrements bidCount.
+  DriverDashboard Available tab shows a "Withdraw my bid" button.
+- **Staff refunds**: `GET /api/admin/refunds` + `PATCH /api/admin/jobs/{id}/refund` (mark refunded).
+  PayoutsAdmin gained a Refunds section (manual refund, since manual-payout escrow model).
+- **Bid expiry**: open jobs whose `date` has passed are hidden from `GET /api/jobs/available`
+  and flagged `expired` in the customer manage view (amber "re-post" notice).
+- **Tests:** test_marketplace_extra.py +3 (withdraw, cancel-open, expired-hidden) → 11/11 pytest pass.
+  Testing agent iteration_6: frontend 5/5 flows 100%. Also: removed hardcoded staff secret from the
+  new test files (load from backend/.env) and fixed array-index React key on the PostJob photo list.
+
 ### 2026-06-13 (fork) — Marketplace Phase 2: Bidding + Manual-Payout Escrow
 - **P0 privacy fix (DONE):** `pickupArea`/`deliveryArea` now derived **server-side** in
   `_extract_area()` (UK outward postcode → city → "" no-leak). Removed the client-side fallback in
