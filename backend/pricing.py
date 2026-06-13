@@ -44,8 +44,8 @@ PACKAGES = {
     ],
     "Removals": [
         {"id": "rem-1man", "name": "1 Man + Transit Van", "resource": "rem-transit", "type": "hourly", "hourly": 50, "minHours": 2},
-        {"id": "rem-2man", "name": "2 Men + Large Van", "resource": "rem-transit", "type": "hourly", "hourly": 70, "minHours": 3},
-        {"id": "rem-3man", "name": "3 Men + Luton Van (Tail Lift)", "resource": "rem-luton", "type": "hourly", "hourly": 94, "minHours": 4},
+        {"id": "rem-2man", "name": "2 Men + Large Van", "resource": "rem-transit", "type": "hourly", "hourly": 60, "minHours": 2},
+        {"id": "rem-3man", "name": "3 Men + Luton Van (Tail Lift)", "resource": "rem-luton", "type": "hourly", "hourly": 75, "minHours": 3},
         {"id": "rem-fixed-transit", "name": "Local Fixed \u2014 Transit (\u22642 hrs)", "resource": "rem-transit", "type": "fixed", "fixed": 165},
         {"id": "rem-fixed-luton", "name": "Local Fixed \u2014 Luton (\u22643 hrs)", "resource": "rem-luton", "type": "fixed", "fixed": 245},
         {"id": "rem-ld-transit", "name": "Long Distance \u2014 Transit", "resource": "rem-transit", "type": "perMile", "perMile": 1.45, "minCharge": 180},
