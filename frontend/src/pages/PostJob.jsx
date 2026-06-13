@@ -35,8 +35,8 @@ export default function PostJob() {
         try { const { fileId } = await uploadJobPhoto(f); fileIds.push(fileId); }
         catch { toast.error(`Could not upload ${f.name}.`); }
       }
-      const { id } = await postJob({ ...form, photoFileIds: fileIds });
-      setDone(id);
+      const res = await postJob({ ...form, photoFileIds: fileIds });
+      setDone(res);
       toast.success("Job posted! Verified drivers can now bid.");
     } catch (err) {
       const msg = err?.response?.data?.detail;
@@ -51,12 +51,13 @@ export default function PostJob() {
       <div className="pt-28 pb-24 max-w-2xl mx-auto px-4 text-center" data-testid="post-job-done">
         <div className="h-16 w-16 rounded-full bg-emerald-50 flex items-center justify-center mx-auto"><CheckCircle2 className="h-9 w-9 text-emerald-600" /></div>
         <h1 className="mt-5 font-heading font-extrabold text-3xl text-navy">Job posted!</h1>
-        <p className="mt-3 text-ink/70">Your job reference is <strong className="text-brand" data-testid="job-ref">{done}</strong>. Verified StreamVans drivers will review and submit bids. We'll email you when bids arrive.</p>
+        <p className="mt-3 text-ink/70">Your job reference is <strong className="text-brand" data-testid="job-ref">{done.id}</strong>. Verified StreamVans drivers will review and submit bids. We'll email you when bids arrive.</p>
         <div className="mt-4 rounded-xl bg-sky/60 border border-slate-100 p-4 text-xs text-ink/70 flex gap-2 text-left"><ShieldCheck className="h-4 w-4 text-brand shrink-0 mt-0.5" /> {PRIVACY_NOTICE}</div>
         <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
-          <Link to="/" className="inline-flex items-center justify-center gap-2 border border-slate-200 text-ink font-semibold px-6 py-3.5 rounded-xl hover:bg-slate-50 transition-colors">Back to Home</Link>
-          <button onClick={() => { setDone(null); setPhotos([]); }} className="inline-flex items-center justify-center gap-2 bg-brand text-white font-semibold px-6 py-3.5 rounded-xl hover:bg-navy transition-colors">Post another job</button>
+          <Link to={`/job/${done.id}?token=${done.token}`} data-testid="manage-job-link" className="inline-flex items-center justify-center gap-2 bg-brand text-white font-semibold px-6 py-3.5 rounded-xl hover:bg-navy transition-colors">View your job & bids</Link>
+          <button onClick={() => { setDone(null); setPhotos([]); }} className="inline-flex items-center justify-center gap-2 border border-slate-200 text-ink font-semibold px-6 py-3.5 rounded-xl hover:bg-slate-50 transition-colors">Post another job</button>
         </div>
+        <p className="mt-4 text-xs text-ink/40">Bookmark your job link above — you'll use it to review bids and book your driver. We've also emailed it to you.</p>
       </div>
     );
   }

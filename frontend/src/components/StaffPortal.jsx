@@ -1,7 +1,7 @@
 /* eslint-disable */
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { LogOut, LayoutDashboard, ShieldAlert, Loader2, Truck, FileText } from "lucide-react";
+import { LogOut, LayoutDashboard, ShieldAlert, Loader2, Truck, FileText, PoundSterling } from "lucide-react";
 import { RESOURCES, TIME_SLOTS } from "../mock";
 import { staffLogin, listBookings, updateBookingStatus, listBlocks, createBlock, deleteBlock, resendConfirmation } from "../api";
 import StaffLogin from "./staff/StaffLogin";
@@ -11,6 +11,7 @@ import BlockManager from "./staff/BlockManager";
 import BookingsTable from "./staff/BookingsTable";
 import DriversAdmin from "./staff/DriversAdmin";
 import JobsAdmin from "./staff/JobsAdmin";
+import PayoutsAdmin from "./staff/PayoutsAdmin";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -126,6 +127,7 @@ export default function StaffPortal() {
                 { id: "bookings", label: "Bookings & Blocks", icon: LayoutDashboard },
                 { id: "drivers", label: "Driver Verification", icon: Truck },
                 { id: "jobs", label: "Job Posts", icon: FileText },
+                { id: "payouts", label: "Escrow & Payouts", icon: PoundSterling },
               ].map((t) => (
                 <button key={t.id} onClick={() => setTab(t.id)} data-testid={`staff-tab-${t.id}`}
                   className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${tab === t.id ? "border-brand text-brand" : "border-transparent text-ink/50 hover:text-ink"}`}>
@@ -144,6 +146,7 @@ export default function StaffPortal() {
             )}
             {tab === "drivers" && <DriversAdmin token={token} />}
             {tab === "jobs" && <JobsAdmin token={token} />}
+            {tab === "payouts" && <PayoutsAdmin token={token} />}
 
             <p className="flex items-center gap-2 text-xs text-ink/50">
               <ShieldAlert className="h-4 w-4" /> All data is stored securely in the database and synced across devices.

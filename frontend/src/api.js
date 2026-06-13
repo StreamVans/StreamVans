@@ -68,6 +68,22 @@ export const uploadDriverDoc = (token, docType, file) => {
   return http.post("/uploads/driver-doc", fd, authCfg(token)).then((r) => r.data);
 };
 export const fetchAvailableJobs = (token) => http.get("/jobs/available", authCfg(token)).then((r) => r.data);
+export const submitBid = (token, jobId, payload) =>
+  http.post(`/jobs/${jobId}/bids`, payload, authCfg(token)).then((r) => r.data);
+export const fetchMyBids = (token) => http.get("/drivers/my-bids", authCfg(token)).then((r) => r.data);
+export const fetchMyJobs = (token) => http.get("/drivers/my-jobs", authCfg(token)).then((r) => r.data);
+export const driverUpdateJobStatus = (token, jobId, status) =>
+  http.patch(`/jobs/${jobId}/driver-status`, { status }, authCfg(token)).then((r) => r.data);
+
+// ---- marketplace: jobs (public) ----
+export const manageJob = (jobId, token) =>
+  http.get(`/jobs/${jobId}/manage`, { params: { token } }).then((r) => r.data);
+export const acceptBid = (jobId, token, bidId) =>
+  http.post(`/jobs/${jobId}/accept-bid`, { token, bidId, origin_url: window.location.origin }).then((r) => r.data);
+export const confirmJobComplete = (jobId, token) =>
+  http.post(`/jobs/${jobId}/confirm-complete`, null, { params: { token } }).then((r) => r.data);
+export const reviewJob = (jobId, token, rating, review) =>
+  http.post(`/jobs/${jobId}/review`, { token, rating, review }).then((r) => r.data);
 
 // ---- marketplace: jobs (public) ----
 export const uploadJobPhoto = (file) => {
@@ -75,12 +91,17 @@ export const uploadJobPhoto = (file) => {
   fd.append("file", file);
   return http.post("/uploads/job-photo", fd).then((r) => r.data);
 };
-export const postJob = (payload) => http.post("/jobs", payload).then((r) => r.data);
+export const postJob = (payload) =>
+  http.post("/jobs", { ...payload, originUrl: window.location.origin }).then((r) => r.data);
 
 // ---- marketplace: admin ----
 export const adminListDrivers = (token) => http.get("/admin/drivers", authCfg(token)).then((r) => r.data);
 export const adminSetDriverStatus = (token, id, status, note = "") =>
   http.patch(`/admin/drivers/${id}/status`, { status, note }, authCfg(token)).then((r) => r.data);
 export const adminListJobs = (token) => http.get("/admin/jobs", authCfg(token)).then((r) => r.data);
+export const adminJobBids = (token, jobId) => http.get(`/admin/jobs/${jobId}/bids`, authCfg(token)).then((r) => r.data);
+export const adminPayouts = (token) => http.get("/admin/payouts", authCfg(token)).then((r) => r.data);
+export const adminMarkPayout = (token, jobId) =>
+  http.patch(`/admin/jobs/${jobId}/payout`, {}, authCfg(token)).then((r) => r.data);
 
 export const fileUrl = (fileId, token) => `${API}/files/${fileId}?token=${encodeURIComponent(token)}`;

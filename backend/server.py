@@ -26,7 +26,11 @@ from pricing import (
 from emergentintegrations.payments.stripe.checkout import (
     StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
 )
-from emailer import send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification
+from emailer import (
+    send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification,
+    send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,
+    send_job_status_update, send_payout_due_admin,
+)
 from fastapi.responses import Response
 from auth import hash_password, verify_password, create_driver_token, decode_driver_token
 from storage import put_object, get_object, init_storage, content_type_for, ALLOWED_EXT, MAX_FILE_BYTES, APP_NAME
@@ -51,6 +55,8 @@ STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
 STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD", "StreamVans2026!")
 STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
 DEPOSIT_RATE = 0.30  # minimum online deposit = 30% of the booking total
+COMMISSION_RATE = 0.05  # StreamVans marketplace commission (5%) retained from escrow
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://www.streamvans.com")
 
 app = FastAPI(title="StreamVans Ltd API")
 api_router = APIRouter(prefix="/api")
@@ -178,11 +184,34 @@ class JobPostInput(BaseModel):
     customerEmail: EmailStr
     customerPhone: str
     photoFileIds: List[str] = []
+    originUrl: str = ""
 
 
 class DriverStatusInput(BaseModel):
     status: str
     note: str = ""
+
+
+class BidInput(BaseModel):
+    amount: float
+    message: str = ""
+    etaText: str = ""
+
+
+class AcceptBidInput(BaseModel):
+    token: str
+    bidId: str
+    origin_url: str
+
+
+class JobStatusInput(BaseModel):
+    status: str
+
+
+class ReviewInput(BaseModel):
+    token: str
+    rating: int
+    review: str = ""
 
 
 # ---------------- Auth helpers ----------------
@@ -244,10 +273,37 @@ async def get_current_driver(creds: Optional[HTTPAuthorizationCredentials] = Dep
     return clean(driver)
 
 
+def driver_badge(completed: int) -> str:
+    """Tier badge based on completed marketplace jobs."""
+    if completed >= 50:
+        return "Platinum"
+    if completed >= 20:
+        return "Gold"
+    if completed >= 5:
+        return "Silver"
+    return "Bronze"
+
+
 def driver_public(d: dict) -> dict:
     d = clean(d)
     d.pop("password_hash", None)
+    d["completedJobs"] = int(d.get("completedJobs", 0))
+    d["badge"] = driver_badge(d["completedJobs"])
+    d["rating"] = round(float(d.get("rating", 0) or 0), 1)
+    d["reviewCount"] = int(d.get("reviewCount", 0))
+    d["totalEarnings"] = round(float(d.get("totalEarnings", 0) or 0), 2)
     return d
+
+
+def driver_card(d: dict) -> dict:
+    """Minimal public driver profile shown to a customer alongside a bid."""
+    completed = int(d.get("completedJobs", 0))
+    return {
+        "id": d.get("id"), "name": d.get("name"), "vehicleType": d.get("vehicleType"),
+        "vehicleMakeModel": d.get("vehicleMakeModel"), "businessName": d.get("businessName"),
+        "rating": round(float(d.get("rating", 0) or 0), 1), "reviewCount": int(d.get("reviewCount", 0)),
+        "completedJobs": completed, "badge": driver_badge(completed),
+    }
 
 
 async def _resolve_viewer(token: Optional[str]):
@@ -563,11 +619,14 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
         {"$set": {"payment_status": status.payment_status, "status": status.status, "updatedAt": now_iso()}},
     )
     if status.payment_status == "paid" and not already_paid:
-        booking = await _apply_payment_to_booking(txn)
-        if booking:
-            background_tasks.add_task(send_payment_confirmation, clean(booking))
-            background_tasks.add_task(send_admin_notification, clean(booking), "payment_success")
-    elif status.status == "expired" and not already_paid:
+        if txn.get("kind") == "job":
+            await _finalize_job_payment(txn)
+        else:
+            booking = await _apply_payment_to_booking(txn)
+            if booking:
+                background_tasks.add_task(send_payment_confirmation, clean(booking))
+                background_tasks.add_task(send_admin_notification, clean(booking), "payment_success")
+    elif status.status == "expired" and not already_paid and txn.get("kind") != "job":
         booking = await db.bookings.find_one({"id": txn["bookingId"]})
         if booking and not txn.get("failure_notified"):
             await db.payment_transactions.update_one(
@@ -633,7 +692,10 @@ async def stripe_webhook(request: Request):
         {"$set": {"payment_status": event.payment_status, "updatedAt": now_iso()}},
     )
     if event.payment_status == "paid":
-        await _finalize_paid_booking(txn)
+        if txn.get("kind") == "job":
+            await _finalize_job_payment(txn)
+        else:
+            await _finalize_paid_booking(txn)
     return {"received": True}
 
 
@@ -768,18 +830,305 @@ def _job_public(j: dict) -> dict:
 
 
 @api_router.post("/jobs")
-async def create_job(data: JobPostInput):
+async def create_job(data: JobPostInput, background_tasks: BackgroundTasks):
     job_id = f"JOB-{uuid.uuid4().hex[:8].upper()}"
+    customer_token = uuid.uuid4().hex
+    site_origin = (data.originUrl or PUBLIC_BASE_URL).rstrip("/")
     doc = {"id": job_id, **data.dict(), "photos": data.photoFileIds, "status": "open", "createdAt": now_iso()}
-    doc.pop("photoFileIds", None)
+    for k in ("photoFileIds", "originUrl"):
+        doc.pop(k, None)
     # Privacy: derive the driver-visible general area server-side and DISCARD any
     # client-supplied area so the full street address can never leak pre-deposit.
     doc["pickupArea"] = _extract_area(data.pickupFull)
     doc["deliveryArea"] = _extract_area(data.deliveryFull)
+    doc["customerToken"] = customer_token
+    doc["siteOrigin"] = site_origin
+    doc["bidCount"] = 0
+    doc["paymentStatus"] = "unpaid"
+    doc["assignedDriverId"] = None
+    doc["acceptedBidId"] = None
     await db.jobs.insert_one(doc)
     if data.photoFileIds:
         await db.files.update_many({"id": {"$in": data.photoFileIds}}, {"$set": {"ownerId": job_id}})
-    return {"ok": True, "id": job_id}
+    manage_url = f"{site_origin}/job/{job_id}?token={customer_token}"
+    background_tasks.add_task(send_job_posted, clean(doc), manage_url)
+    return {"ok": True, "id": job_id, "token": customer_token, "manageUrl": manage_url}
+
+
+def _manage_url(job: dict) -> str:
+    origin = (job.get("siteOrigin") or PUBLIC_BASE_URL).rstrip("/")
+    return f"{origin}/job/{job['id']}?token={job.get('customerToken', '')}"
+
+
+def _bid_public(bid: dict, driver: Optional[dict]) -> dict:
+    return {
+        "id": bid["id"], "amount": round(float(bid.get("amount", 0)), 2),
+        "message": bid.get("message", ""), "etaText": bid.get("etaText", ""),
+        "status": bid.get("status", "submitted"), "createdAt": bid.get("createdAt"),
+        "driver": driver_card(driver) if driver else {"name": "StreamVans partner"},
+    }
+
+
+async def _bids_for_job(job_id: str) -> List[dict]:
+    bids = await db.bids.find({"jobId": job_id}, {"_id": 0}).sort("amount", 1).to_list(500)
+    out = []
+    for b in bids:
+        d = await db.drivers.find_one({"id": b.get("driverId")})
+        out.append(_bid_public(b, d))
+    return out
+
+
+def _job_customer_view(job: dict, bids: List[dict], assigned: Optional[dict]) -> dict:
+    paid = job.get("paymentStatus") == "paid"
+    view = {
+        "id": job["id"], "jobType": job.get("jobType"), "status": job.get("status"),
+        "paymentStatus": job.get("paymentStatus", "unpaid"),
+        "pickupFull": job.get("pickupFull"), "deliveryFull": job.get("deliveryFull"),
+        "date": job.get("date"), "timePreference": job.get("timePreference"),
+        "itemDescription": job.get("itemDescription"), "accessNotes": job.get("accessNotes"),
+        "budget": job.get("budget"), "photos": job.get("photos", []),
+        "customerName": job.get("customerName"), "createdAt": job.get("createdAt"),
+        "bids": bids, "acceptedBidId": job.get("acceptedBidId"),
+        "acceptedAmount": job.get("acceptedAmount"), "reviewed": bool(job.get("reviewed")),
+        "rating": job.get("rating"),
+    }
+    # Driver contact is unlocked for the customer only after the escrow deposit is paid.
+    if paid and assigned:
+        view["driver"] = {**driver_card(assigned), "phone": assigned.get("phone"), "email": assigned.get("email")}
+    return view
+
+
+@api_router.get("/jobs/{job_id}/manage")
+async def manage_job(job_id: str, token: str = Query(...)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    bids = await _bids_for_job(job_id)
+    assigned = None
+    if job.get("assignedDriverId"):
+        assigned = await db.drivers.find_one({"id": job["assignedDriverId"]})
+    return _job_customer_view(job, bids, assigned)
+
+
+# ---------------- Bidding (drivers) ----------------
+@api_router.post("/jobs/{job_id}/bids")
+async def submit_bid(job_id: str, data: BidInput, driver: dict = Depends(get_current_driver)):
+    if driver.get("status") != "verified":
+        raise HTTPException(status_code=403, detail="Your account must be verified to bid.")
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "open":
+        raise HTTPException(status_code=400, detail="This job is no longer accepting bids.")
+    if data.amount <= 0:
+        raise HTTPException(status_code=400, detail="Bid amount must be greater than zero.")
+    existing = await db.bids.find_one({"jobId": job_id, "driverId": driver["id"]})
+    now = now_iso()
+    if existing:
+        await db.bids.update_one(
+            {"id": existing["id"]},
+            {"$set": {"amount": round(data.amount, 2), "message": data.message,
+                      "etaText": data.etaText, "updatedAt": now}},
+        )
+        bid_id = existing["id"]
+    else:
+        bid_id = f"BID-{uuid.uuid4().hex[:8].upper()}"
+        await db.bids.insert_one({
+            "id": bid_id, "jobId": job_id, "driverId": driver["id"], "driverName": driver.get("name"),
+            "amount": round(data.amount, 2), "message": data.message, "etaText": data.etaText,
+            "status": "submitted", "createdAt": now,
+        })
+        await db.jobs.update_one({"id": job_id}, {"$inc": {"bidCount": 1}})
+    background_tasks_email = clean(job)
+    try:
+        send_new_bid(background_tasks_email, _manage_url(job), driver_card(driver), round(data.amount, 2))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("new-bid email skipped: %s", e)
+    return {"ok": True, "id": bid_id, "updated": bool(existing)}
+
+
+@api_router.get("/drivers/my-bids")
+async def my_bids(driver: dict = Depends(get_current_driver)):
+    bids = await db.bids.find({"driverId": driver["id"]}, {"_id": 0}).sort("createdAt", -1).to_list(500)
+    out = []
+    for b in bids:
+        job = await db.jobs.find_one({"id": b["jobId"]})
+        if not job:
+            continue
+        won = job.get("assignedDriverId") == driver["id"]
+        out.append({
+            **b,
+            "job": _job_public(job) if not won else None,
+            "jobStatus": job.get("status"),
+            "won": won,
+        })
+    return out
+
+
+@api_router.get("/drivers/my-jobs")
+async def my_jobs(driver: dict = Depends(get_current_driver)):
+    """Jobs assigned to this driver (won + paid): full address + customer contact unlocked."""
+    jobs = await db.jobs.find(
+        {"assignedDriverId": driver["id"]}, {"_id": 0, "customerToken": 0}
+    ).sort("createdAt", -1).to_list(500)
+    return jobs
+
+
+ACTIVE_FLOW = ["accepted", "en_route", "loading", "delivered"]
+
+
+@api_router.patch("/jobs/{job_id}/driver-status")
+async def driver_update_status(job_id: str, data: JobStatusInput, driver: dict = Depends(get_current_driver)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("assignedDriverId") != driver["id"]:
+        raise HTTPException(status_code=404, detail="Job not found")
+    new_status = data.status
+    if new_status not in ("en_route", "loading", "delivered"):
+        raise HTTPException(status_code=400, detail="Invalid status update.")
+    cur = job.get("status")
+    if cur not in ACTIVE_FLOW or ACTIVE_FLOW.index(new_status) <= ACTIVE_FLOW.index(cur):
+        raise HTTPException(status_code=400, detail="That status change is not allowed from the current state.")
+    await db.jobs.update_one({"id": job_id}, {"$set": {"status": new_status, "statusUpdatedAt": now_iso()}})
+    try:
+        send_job_status_update(clean(job), _manage_url(job), new_status)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("status email skipped: %s", e)
+    return {"ok": True, "status": new_status}
+
+
+# ---------------- Accept bid + escrow payment (customer) ----------------
+@api_router.post("/jobs/{job_id}/accept-bid")
+async def accept_bid(job_id: str, data: AcceptBidInput, request: Request):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != data.token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "open":
+        raise HTTPException(status_code=400, detail="A driver has already been booked for this job.")
+    bid = await db.bids.find_one({"id": data.bidId, "jobId": job_id})
+    if not bid:
+        raise HTTPException(status_code=404, detail="Bid not found")
+    amount = round(float(bid["amount"]), 2)
+
+    origin = data.origin_url.rstrip("/")
+    success_url = f"{origin}/job/{job_id}?token={data.token}&session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{origin}/job/{job_id}?token={data.token}"
+    metadata = {"kind": "job", "jobId": job_id, "bidId": data.bidId, "email": job.get("customerEmail", "")}
+
+    stripe_checkout = get_stripe(request)
+    req = CheckoutSessionRequest(amount=amount, currency="gbp",
+                                 success_url=success_url, cancel_url=cancel_url, metadata=metadata)
+    session: CheckoutSessionResponse = await stripe_checkout.create_checkout_session(req)
+
+    txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session.session_id,
+           "kind": "job", "jobId": job_id, "bidId": data.bidId, "driverId": bid["driverId"],
+           "email": job.get("customerEmail", ""), "amount": amount, "currency": "gbp",
+           "metadata": metadata, "payment_status": "initiated", "status": "open"}
+    await db.payment_transactions.insert_one(txn)
+    return {"url": session.url, "session_id": session.session_id}
+
+
+async def _apply_payment_to_job(txn: dict) -> Optional[dict]:
+    """On paid escrow: assign the driver, hold funds, compute commission, decline other bids."""
+    job = await db.jobs.find_one({"id": txn["jobId"]})
+    if not job or job.get("paymentStatus") == "paid":
+        return None
+    amount = round(float(txn.get("amount") or 0), 2)
+    commission = round(amount * COMMISSION_RATE, 2)
+    earnings = round(amount - commission, 2)
+    update = {
+        "status": "accepted", "paymentStatus": "paid", "escrowStatus": "held", "payoutStatus": "held",
+        "assignedDriverId": txn["driverId"], "acceptedBidId": txn["bidId"], "acceptedAmount": amount,
+        "commission": commission, "driverEarnings": earnings, "paidAt": now_iso(),
+    }
+    await db.jobs.update_one({"id": job["id"]}, {"$set": update})
+    await db.bids.update_one({"id": txn["bidId"]}, {"$set": {"status": "accepted"}})
+    await db.bids.update_many(
+        {"jobId": job["id"], "id": {"$ne": txn["bidId"]}}, {"$set": {"status": "declined"}}
+    )
+    job.update(update)
+    return job
+
+
+async def _finalize_job_payment(txn: dict) -> None:
+    job = await _apply_payment_to_job(txn)
+    if not job:
+        return
+    driver = await db.drivers.find_one({"id": job["assignedDriverId"]})
+    try:
+        send_job_confirmed_customer(clean(job), _manage_url(job), driver_card(driver) if driver else {})
+        if driver:
+            send_bid_won_driver(driver, clean(job))
+        send_admin_notification(_job_as_booking(job), "payment_success")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("job payment emails skipped: %s", e)
+
+
+def _job_as_booking(job: dict) -> dict:
+    """Adapt a marketplace job to the admin-notification shape (reuses booking email template)."""
+    return {
+        "id": job.get("id"), "status": job.get("status"), "paymentChoice": "Escrow (online)",
+        "paymentStatus": job.get("paymentStatus"), "customerName": job.get("customerName"),
+        "email": job.get("customerEmail"), "phone": job.get("customerPhone"),
+        "category": "Marketplace", "package": job.get("jobType"),
+        "date": job.get("date"), "slot": job.get("timePreference"),
+        "pickup": job.get("pickupFull"), "dropoff": job.get("deliveryFull"),
+        "notes": job.get("itemDescription"), "createdBy": "Customer (marketplace)",
+        "total": job.get("acceptedAmount"), "subtotal": job.get("acceptedAmount"), "vat": 0,
+    }
+
+
+# ---------------- Completion + review (customer) ----------------
+@api_router.post("/jobs/{job_id}/confirm-complete")
+async def confirm_complete(job_id: str, token: str = Query(...)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "delivered":
+        raise HTTPException(status_code=400, detail="The job must be marked delivered before you can confirm completion.")
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"status": "completed", "payoutStatus": "due", "completedAt": now_iso()}},
+    )
+    driver_id = job.get("assignedDriverId")
+    if driver_id:
+        await db.drivers.update_one(
+            {"id": driver_id},
+            {"$inc": {"completedJobs": 1, "totalEarnings": round(float(job.get("driverEarnings") or 0), 2)}},
+        )
+        driver = await db.drivers.find_one({"id": driver_id})
+        try:
+            send_payout_due_admin(clean(job), driver_card(driver) if driver else {})
+        except Exception as e:  # noqa: BLE001
+            logger.warning("payout-due email skipped: %s", e)
+    return {"ok": True, "status": "completed"}
+
+
+@api_router.post("/jobs/{job_id}/review")
+async def review_job(job_id: str, data: ReviewInput):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != data.token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "completed":
+        raise HTTPException(status_code=400, detail="You can only review a completed job.")
+    if job.get("reviewed"):
+        raise HTTPException(status_code=400, detail="You've already reviewed this job.")
+    if not (1 <= data.rating <= 5):
+        raise HTTPException(status_code=400, detail="Rating must be between 1 and 5.")
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"reviewed": True, "rating": data.rating, "review": data.review, "reviewedAt": now_iso()}},
+    )
+    driver_id = job.get("assignedDriverId")
+    if driver_id:
+        driver = await db.drivers.find_one({"id": driver_id})
+        old_count = int(driver.get("reviewCount", 0))
+        old_rating = float(driver.get("rating", 0) or 0)
+        new_count = old_count + 1
+        new_rating = round((old_rating * old_count + data.rating) / new_count, 2)
+        await db.drivers.update_one(
+            {"id": driver_id}, {"$set": {"rating": new_rating, "reviewCount": new_count}}
+        )
+    return {"ok": True}
 
 
 @api_router.get("/jobs/available")
@@ -787,7 +1136,15 @@ async def available_jobs(driver: dict = Depends(get_current_driver)):
     if driver.get("status") != "verified":
         raise HTTPException(status_code=403, detail="Your account must be verified to view jobs.")
     jobs = await db.jobs.find({"status": "open"}, {"_id": 0}).sort("createdAt", -1).to_list(500)
-    return [_job_public(j) for j in jobs]
+    out = []
+    my = await db.bids.find({"driverId": driver["id"]}, {"_id": 0, "jobId": 1, "amount": 1, "id": 1}).to_list(500)
+    my_map = {b["jobId"]: b for b in my}
+    for j in jobs:
+        pub = _job_public(j)
+        if j["id"] in my_map:
+            pub["myBid"] = {"id": my_map[j["id"]]["id"], "amount": my_map[j["id"]]["amount"]}
+        out.append(pub)
+    return out
 
 
 # ================= ADMIN (staff) =================
@@ -820,6 +1177,46 @@ async def admin_set_driver_status(driver_id: str, data: DriverStatusInput, _: di
 @api_router.get("/admin/jobs")
 async def admin_list_jobs(_: dict = Depends(require_staff)):
     return await db.jobs.find({}, {"_id": 0}).sort("createdAt", -1).to_list(1000)
+
+
+@api_router.get("/admin/jobs/{job_id}/bids")
+async def admin_job_bids(job_id: str, _: dict = Depends(require_staff)):
+    return await _bids_for_job(job_id)
+
+
+@api_router.get("/admin/payouts")
+async def admin_payouts(_: dict = Depends(require_staff)):
+    """Jobs with funds in escrow: 'held' (in progress) or 'due' (completed, awaiting payout)."""
+    jobs = await db.jobs.find(
+        {"payoutStatus": {"$in": ["held", "due", "paid"]}}, {"_id": 0}
+    ).sort("paidAt", -1).to_list(1000)
+    out = []
+    for j in jobs:
+        d = await db.drivers.find_one({"id": j.get("assignedDriverId")})
+        out.append({
+            "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
+            "payoutStatus": j.get("payoutStatus"), "acceptedAmount": j.get("acceptedAmount"),
+            "commission": j.get("commission"), "driverEarnings": j.get("driverEarnings"),
+            "paidAt": j.get("paidAt"), "completedAt": j.get("completedAt"),
+            "payoutPaidAt": j.get("payoutPaidAt"),
+            "driver": driver_card(d) if d else {"name": "—"},
+            "driverPhone": d.get("phone") if d else None, "driverEmail": d.get("email") if d else None,
+        })
+    return out
+
+
+@api_router.patch("/admin/jobs/{job_id}/payout")
+async def admin_mark_payout(job_id: str, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("payoutStatus") != "due":
+        raise HTTPException(status_code=400, detail="Payout can only be released for completed jobs awaiting payout.")
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso()}},
+    )
+    return {"ok": True, "payoutStatus": "paid"}
 
 
 app.include_router(api_router)

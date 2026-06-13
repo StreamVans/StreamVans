@@ -322,3 +322,142 @@ def send_quote_request(q: Dict[str, Any], to_business: bool = True) -> bool:
             "{intro}", "We've received your quote request and will email you a tailored price shortly. Here's what you sent us:")
         _send(q.get("email"), "We've received your StreamVans quote request", ack)
     return True
+
+
+
+# ===================== MARKETPLACE (Job board) emails =====================
+def _mkt_button(url: str, label: str) -> str:
+    return (f"<a href='{url}' style='display:inline-block;margin-top:18px;background:{BRAND};color:#fff;"
+            f"text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:10px'>{label}</a>")
+
+
+def _mkt_shell(title: str, intro: str, body_rows: str, button: str = "", badge: str = "") -> str:
+    return f"""\
+<!DOCTYPE html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 0"><tr><td align="center">
+<table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(18,33,58,0.12)">
+  <tr><td style="background:linear-gradient(135deg,{NAVY},{BRIGHT});padding:26px 32px">
+    <div style="color:#fff;font-size:21px;font-weight:800">StreamVans <span style="color:{SKY}">Ltd</span></div>
+    <div style="color:#cfe8ff;font-size:12px;margin-top:2px">Job Marketplace</div>
+  </td></tr>
+  <tr><td style="padding:30px 32px">
+    {badge}
+    <h1 style="margin:8px 0 6px;color:{NAVY};font-size:20px">{title}</h1>
+    <p style="margin:0 0 14px;color:#475569;font-size:14px;line-height:1.6">{intro}</p>
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{body_rows}</table>
+    {button}
+    <p style="margin:24px 0 0;color:#94a3b8;font-size:12px;line-height:1.6">
+      StreamVans Ltd &bull; Dundee &bull; Scotland &bull; UK-wide<br/>01382 699 500 &bull; info@streamvans.com</p>
+  </td></tr>
+</table></td></tr></table></body></html>"""
+
+
+def _mkt_row(label: str, value: Any) -> str:
+    return (f"<tr><td style='padding:5px 0;color:#64748b;font-size:13px;width:150px;vertical-align:top'>{label}</td>"
+            f"<td style='padding:5px 0;color:#12213A;font-size:13px'><strong>{value if value not in (None,'') else '-'}</strong></td></tr>")
+
+
+def _job_rows(job: Dict[str, Any]) -> str:
+    return "".join([
+        _mkt_row("Job Ref", job.get("id")),
+        _mkt_row("Type", job.get("jobType")),
+        _mkt_row("From", job.get("pickupArea") or job.get("pickupFull")),
+        _mkt_row("To", job.get("deliveryArea") or job.get("deliveryFull")),
+        _mkt_row("Date", f"{job.get('date','') or 'Flexible'} {job.get('timePreference','')}".strip()),
+    ])
+
+
+def send_job_posted(job: Dict[str, Any], manage_url: str) -> bool:
+    rows = _job_rows(job)
+    html = _mkt_shell(
+        f"Your job is live, {job.get('customerName','').split(' ')[0] or 'there'}!",
+        "Verified StreamVans drivers can now submit bids on your job. We'll email you each time a new bid arrives. "
+        "Use the link below to review bids and book your driver — your contact details stay private until you pay.",
+        rows, _mkt_button(manage_url, "View bids & manage job"))
+    return _send(job.get("customerEmail"), f"Your StreamVans job {job.get('id')} is live", html)
+
+
+def send_new_bid(job: Dict[str, Any], manage_url: str, driver: Dict[str, Any], amount: float) -> bool:
+    badge = (f"<span style='display:inline-block;background:#dbeafe;color:#1e40af;font-size:12px;"
+             f"font-weight:700;padding:6px 12px;border-radius:999px'>New bid: {_gbp(amount)}</span>")
+    rows = "".join([
+        _mkt_row("Bid amount", _gbp(amount)),
+        _mkt_row("Driver", f"{driver.get('name','')} &bull; {driver.get('badge','')} &bull; ⭐ {driver.get('rating',0)}"),
+        _mkt_row("Vehicle", driver.get("vehicleType")),
+        _mkt_row("Job", f"{job.get('id')} — {job.get('jobType')}"),
+    ])
+    html = _mkt_shell("You've received a new bid!",
+                      "A verified driver has bid on your job. Review all bids and book your preferred driver below.",
+                      rows, _mkt_button(manage_url, "Compare bids & book"), badge)
+    return _send(job.get("customerEmail"), f"New bid on your StreamVans job {job.get('id')}", html)
+
+
+def send_job_confirmed_customer(job: Dict[str, Any], manage_url: str, driver: Dict[str, Any]) -> bool:
+    badge = ("<span style='display:inline-block;background:#dcfce7;color:#166534;font-size:12px;"
+             "font-weight:700;padding:6px 12px;border-radius:999px'>Driver booked &bull; Payment held in escrow</span>")
+    rows = "".join([
+        _mkt_row("Driver", f"{driver.get('name','')} &bull; {driver.get('badge','')}"),
+        _mkt_row("Amount paid", _gbp(job.get("acceptedAmount"))),
+        _job_rows(job),
+        _mkt_row("Full pickup", job.get("pickupFull")),
+        _mkt_row("Full delivery", job.get("deliveryFull")),
+    ])
+    html = _mkt_shell("Your driver is booked!",
+                      "Your payment is held securely by StreamVans and released to your driver once the job is "
+                      "completed. You can now see your driver's contact details and track the job below.",
+                      rows, _mkt_button(manage_url, "Track your job"), badge)
+    return _send(job.get("customerEmail"), f"Driver booked for your StreamVans job {job.get('id')}", html)
+
+
+def send_bid_won_driver(driver: Dict[str, Any], job: Dict[str, Any]) -> bool:
+    badge = ("<span style='display:inline-block;background:#dcfce7;color:#166534;font-size:12px;"
+             "font-weight:700;padding:6px 12px;border-radius:999px'>You won this job!</span>")
+    rows = "".join([
+        _mkt_row("Job Ref", job.get("id")),
+        _mkt_row("Type", job.get("jobType")),
+        _mkt_row("Your earnings", _gbp(job.get("driverEarnings"))),
+        _mkt_row("Pickup", job.get("pickupFull")),
+        _mkt_row("Delivery", job.get("deliveryFull")),
+        _mkt_row("Customer", job.get("customerName")),
+        _mkt_row("Customer phone", job.get("customerPhone")),
+        _mkt_row("Date", f"{job.get('date','') or 'Flexible'} {job.get('timePreference','')}".strip()),
+    ])
+    html = _mkt_shell("Congratulations — you've won a job!",
+                      "The customer has booked you and paid into StreamVans escrow. Their full address and contact "
+                      "details are below. Log in to your driver dashboard to update the job status as you progress. "
+                      "Your earnings (bid minus 5% commission) are released after the customer confirms completion.",
+                      rows, "", badge)
+    return _send(driver.get("email"), f"You won StreamVans job {job.get('id')}", html)
+
+
+_STATUS_LABELS = {"en_route": "Driver en route", "loading": "Loading in progress", "delivered": "Delivered"}
+
+
+def send_job_status_update(job: Dict[str, Any], manage_url: str, status: str) -> bool:
+    label = _STATUS_LABELS.get(status, status)
+    rows = _mkt_row("Job Ref", job.get("id")) + _mkt_row("New status", label)
+    extra = ""
+    if status == "delivered":
+        extra = _mkt_button(manage_url, "Confirm completion & leave a review")
+    html = _mkt_shell(f"Job update: {label}",
+                      "Your StreamVans job status has been updated by your driver." +
+                      (" Once everything's complete, please confirm completion so we can release payment and you can leave a review."
+                       if status == "delivered" else ""),
+                      rows, extra)
+    return _send(job.get("customerEmail"), f"StreamVans job {job.get('id')} — {label}", html)
+
+
+def send_payout_due_admin(job: Dict[str, Any], driver: Dict[str, Any]) -> bool:
+    badge = ("<span style='display:inline-block;background:#fef3c7;color:#92400e;font-size:12px;"
+             "font-weight:700;padding:6px 12px;border-radius:999px'>Payout due</span>")
+    rows = "".join([
+        _mkt_row("Job Ref", job.get("id")),
+        _mkt_row("Driver", driver.get("name")),
+        _mkt_row("Total paid (escrow)", _gbp(job.get("acceptedAmount"))),
+        _mkt_row("Commission (5%)", _gbp(job.get("commission"))),
+        _mkt_row("Driver payout due", _gbp(job.get("driverEarnings"))),
+    ])
+    html = _mkt_shell("A job is complete — payout due",
+                      "The customer confirmed completion. Release the driver's payout from the escrow balance via the staff portal.",
+                      rows, "", badge)
+    return _send(_cfg("ADMIN_EMAIL", "info@streamvans.com"), f"[StreamVans Admin] Payout due — {job.get('id')}", html)

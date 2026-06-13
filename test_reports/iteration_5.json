@@ -1,0 +1,32 @@
+{
+  "summary": "Full Phase-2 Marketplace regression PASSED (backend 8/8 pytest, frontend e2e for post-job → driver bid → JobManage → staff Payouts/JobPosts). Privacy boundary holds for both UK-postcode and no-comma/no-postcode addresses. Escrow math (5% commission, 95% driver) verified via /api/admin/payouts. Accept-bid returns real Stripe Checkout session_id+url. Status lifecycle, double-review block, wrong-token 404, unverified-driver 403, non-assigned-driver 404, and bid-resubmit-as-update all verified.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "GET /api/admin/payouts", "issue": "Each row exposes commission/driverEarnings but `amount` is null in the response (bid amount can be derived as commission+driverEarnings). Minor — UI works because PayoutsAdmin computes from those two fields. Recommend setting amount=bid.amount for clarity."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_marketplace.py",
+    "/app/backend/tests/test_marketplace_extra.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/pytest/marketplace_extra.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "_extract_area() (backend/server.py:799) is now properly defense-in-depth: matches UK outward code first, then second-to-last comma segment as city, else returns '' (no leak). The latent fallback bug flagged in iteration_4 is now FIXED — verified by test_privacy_no_comma_no_postcode_returns_empty_area. Note however PostJob.jsx still also computes a client-side pickupArea (`split(',').slice(-1)[0]`) and sends it in the POST body — server overrides this with _extract_area on line 842, so client value is ignored. Recommend deleting the dead client-side computation in PostJob.jsx onChange handlers to avoid confusion.",
+    "GET /api/admin/payouts row `amount` field is null (see backend minor issue).",
+    "DriverDashboard 'My Bids' badge counter (6) does not increment after a successful new bid until tab is re-opened (saw count stay at 6 even after submitting bid 7) — likely the bids list is re-fetched only on tab click; not blocking.",
+    "Customer Manage page (/job/{id}?token=) renders the FULL pickup/delivery address pre-payment to the job OWNER (token holder). This is correct per spec (owner already has the data), but worth re-confirming the same endpoint never returns full address without a valid token (covered by test_wrong_manage_token_returns_404 -> 404)."
+  ],
+  "updated_files": ["/app/backend/tests/test_marketplace_extra.py"],
+  "success_rate": {"backend": "100% (8/8 pytest)", "frontend": "100% (post-job, driver-bid, job-manage, staff-payouts, staff-jobposts)"},
+  "test_credentials": "Driver driver1@test.com / Test1234 (verified, DRV-FEBF00F5) and Staff staff@streamvans.com / StreamVans2026! both still valid. /app/memory/test_credentials.md does NOT need updating.",
+  "seed_data_creation": "Created 1 fresh job during UI test: JOB-E0054BF5 (House removals, Dundee→Perth, customer QA Bob Smith / qa.bob+e1@test.com, manage token 30b80756a0a34596ab1f0a64012bcaec) with 1 bid BID-69C98813 (£175, Test Driver). Created pytest-tagged jobs via test_marketplace_extra (TEST_ prefix on customer email). Created 1 unverified driver via test_unverified_driver_cannot_bid_403 (pending status, can be left as-is).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase 2 marketplace is fully functional. JOB-E0054BF5 is an OPEN job with 1 pending bid — handy for any further customer-side UI test (token: 30b80756a0a34596ab1f0a64012bcaec). All admin/payouts rows are now 'paid', so 0 release-<jobId> buttons currently render in the staff Payouts tab (this is correct, not a bug — to retest the release flow, run test_full_marketplace_flow which leaves a 'due' row, then immediately go to /staff and switch to staff-tab-payouts before running it again). Stripe checkout is a real Emergent-test wrapper — accept-bid returns a real cs_live_* session URL but DO NOT attempt to complete it in the browser; use server._finalize_job_payment to simulate.",
+  "rca of the issue": "No bugs uncovered. _extract_area latent privacy fallback noted in iteration_4 has been resolved in server.py."
+}
