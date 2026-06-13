@@ -6,7 +6,7 @@ import {
   PoundSterling, Truck, Star, BadgeCheck, Phone, Mail, User, CheckCircle2, Send,
 } from "lucide-react";
 import useSeo from "../hooks/useSeo";
-import { driverMe, fetchAvailableJobs, fetchMyJobs, fetchMyBids, submitBid, driverUpdateJobStatus } from "../api";
+import { driverMe, fetchAvailableJobs, fetchMyJobs, fetchMyBids, submitBid, driverUpdateJobStatus, withdrawBid } from "../api";
 import { getDriverSession, clearDriverSession, BADGE_STYLES, JOB_STATUS, NEXT_DRIVER_STATUS, DRIVER_STATUS_LABEL } from "../marketplace";
 
 const STATUS = {
@@ -95,6 +95,15 @@ export default function DriverDashboard() {
       toast.success(`Status updated to ${(JOB_STATUS[next] || {}).label}`);
       load();
     } catch (e) { toast.error(e?.response?.data?.detail || "Could not update status."); }
+  };
+
+  const withdraw = async (jobId) => {
+    if (!window.confirm("Withdraw your bid on this job?")) return;
+    try {
+      await withdrawBid(session.token, jobId);
+      toast.success("Bid withdrawn.");
+      load();
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not withdraw bid."); }
   };
 
   const logout = () => { clearDriverSession(); navigate("/driver/login"); };
@@ -186,6 +195,9 @@ export default function DriverDashboard() {
                       </div>
                       {j.myBid && <p className="mt-3 text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2" data-testid={`mybid-tag-${j.id}`}>Your current bid: £{j.myBid.amount} — you can update it below.</p>}
                       <BidForm job={j} token={session.token} onDone={load} />
+                      {j.myBid && (
+                        <button onClick={() => withdraw(j.id)} data-testid={`withdraw-${j.id}`} className="mt-2 w-full text-xs font-semibold text-red-600 hover:text-red-700 transition-colors">Withdraw my bid</button>
+                      )}
                     </div>
                   ))}
                 </div>

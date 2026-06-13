@@ -29,7 +29,7 @@ from emergentintegrations.payments.stripe.checkout import (
 from emailer import (
     send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification,
     send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,
-    send_job_status_update, send_payout_due_admin,
+    send_job_status_update, send_payout_due_admin, send_job_cancelled_driver,
 )
 from fastapi.responses import Response
 from auth import hash_password, verify_password, create_driver_token, decode_driver_token
@@ -878,6 +878,14 @@ async def _bids_for_job(job_id: str) -> List[dict]:
     return out
 
 
+def _is_expired(job: dict) -> bool:
+    """An open job whose scheduled date has passed is treated as expired."""
+    if job.get("status") != "open":
+        return False
+    d = job.get("date")
+    return bool(d) and d < datetime.now(timezone.utc).date().isoformat()
+
+
 def _job_customer_view(job: dict, bids: List[dict], assigned: Optional[dict]) -> dict:
     paid = job.get("paymentStatus") == "paid"
     view = {
@@ -890,7 +898,8 @@ def _job_customer_view(job: dict, bids: List[dict], assigned: Optional[dict]) ->
         "customerName": job.get("customerName"), "createdAt": job.get("createdAt"),
         "bids": bids, "acceptedBidId": job.get("acceptedBidId"),
         "acceptedAmount": job.get("acceptedAmount"), "reviewed": bool(job.get("reviewed")),
-        "rating": job.get("rating"),
+        "rating": job.get("rating"), "expired": _is_expired(job),
+        "refundStatus": job.get("refundStatus"),
     }
     # Driver contact is unlocked for the customer only after the escrow deposit is paid.
     if paid and assigned:
@@ -1131,11 +1140,58 @@ async def review_job(job_id: str, data: ReviewInput):
     return {"ok": True}
 
 
+@api_router.post("/jobs/{job_id}/cancel")
+async def cancel_job(job_id: str, token: str = Query(...)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    status = job.get("status")
+    if status == "completed":
+        raise HTTPException(status_code=400, detail="A completed job can't be cancelled.")
+    if status == "cancelled":
+        return {"ok": True, "status": "cancelled", "refund": job.get("refundStatus") == "due"}
+    update = {"status": "cancelled", "cancelledAt": now_iso()}
+    refund_due = job.get("paymentStatus") == "paid"
+    if refund_due:
+        # Escrow funds were held -> flag for a manual refund; the driver is NOT paid out.
+        update["refundStatus"] = "due"
+        update["payoutStatus"] = "cancelled"
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    await db.bids.update_many({"jobId": job_id, "status": "submitted"}, {"$set": {"status": "declined"}})
+    assigned_id = job.get("assignedDriverId")
+    if assigned_id:
+        driver = await db.drivers.find_one({"id": assigned_id})
+        if driver:
+            try:
+                send_job_cancelled_driver(driver, clean({**job, **update}))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("cancel email skipped: %s", e)
+    return {"ok": True, "status": "cancelled", "refund": refund_due}
+
+
+@api_router.delete("/jobs/{job_id}/bids/me")
+async def withdraw_bid(job_id: str, driver: dict = Depends(get_current_driver)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "open":
+        raise HTTPException(status_code=400, detail="You can only withdraw a bid while the job is still open.")
+    bid = await db.bids.find_one({"jobId": job_id, "driverId": driver["id"]})
+    if not bid:
+        raise HTTPException(status_code=404, detail="You have no bid on this job.")
+    await db.bids.delete_one({"id": bid["id"]})
+    await db.jobs.update_one({"id": job_id}, {"$inc": {"bidCount": -1}})
+    return {"ok": True}
+
+
 @api_router.get("/jobs/available")
 async def available_jobs(driver: dict = Depends(get_current_driver)):
     if driver.get("status") != "verified":
         raise HTTPException(status_code=403, detail="Your account must be verified to view jobs.")
-    jobs = await db.jobs.find({"status": "open"}, {"_id": 0}).sort("createdAt", -1).to_list(500)
+    today = datetime.now(timezone.utc).date().isoformat()
+    # Hide jobs whose scheduled date has already passed (expired) — drivers shouldn't bid on stale jobs.
+    query = {"status": "open", "$or": [{"date": ""}, {"date": None}, {"date": {"$gte": today}}]}
+    jobs = await db.jobs.find(query, {"_id": 0}).sort("createdAt", -1).to_list(500)
     out = []
     my = await db.bids.find({"driverId": driver["id"]}, {"_id": 0, "jobId": 1, "amount": 1, "id": 1}).to_list(500)
     my_map = {b["jobId"]: b for b in my}
@@ -1218,6 +1274,33 @@ async def admin_mark_payout(job_id: str, _: dict = Depends(require_staff)):
         {"$set": {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso()}},
     )
     return {"ok": True, "payoutStatus": "paid"}
+
+
+@api_router.get("/admin/refunds")
+async def admin_refunds(_: dict = Depends(require_staff)):
+    """Paid jobs that were cancelled and need a manual refund to the customer."""
+    jobs = await db.jobs.find(
+        {"refundStatus": {"$in": ["due", "refunded"]}}, {"_id": 0}
+    ).sort("cancelledAt", -1).to_list(1000)
+    return [{
+        "id": j["id"], "jobType": j.get("jobType"), "acceptedAmount": j.get("acceptedAmount"),
+        "refundStatus": j.get("refundStatus"), "customerName": j.get("customerName"),
+        "customerEmail": j.get("customerEmail"), "customerPhone": j.get("customerPhone"),
+        "cancelledAt": j.get("cancelledAt"), "refundedAt": j.get("refundedAt"),
+    } for j in jobs]
+
+
+@api_router.patch("/admin/jobs/{job_id}/refund")
+async def admin_mark_refund(job_id: str, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("refundStatus") != "due":
+        raise HTTPException(status_code=400, detail="No refund is due for this job.")
+    await db.jobs.update_one(
+        {"id": job_id}, {"$set": {"refundStatus": "refunded", "refundedAt": now_iso()}}
+    )
+    return {"ok": True, "refundStatus": "refunded"}
 
 
 app.include_router(api_router)

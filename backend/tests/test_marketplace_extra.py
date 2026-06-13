@@ -110,3 +110,53 @@ def test_driver_cannot_update_status_on_unassigned_job_404():
                        headers={"Authorization": f"Bearer {dtoken}"},
                        json={"status": "en_route"})
     assert r.status_code == 404, f"expected 404, got {r.status_code}: {r.text}"
+
+
+
+def test_driver_can_withdraw_bid_on_open_job():
+    job = _post_job()
+    dtoken = _driver_token()
+    requests.post(f"{API}/jobs/{job['id']}/bids", headers={"Authorization": f"Bearer {dtoken}"},
+                  json={"amount": 120}).raise_for_status()
+    # withdraw
+    r = requests.delete(f"{API}/jobs/{job['id']}/bids/me", headers={"Authorization": f"Bearer {dtoken}"})
+    assert r.status_code == 200, r.text
+    # manage shows zero bids now
+    r = requests.get(f"{API}/jobs/{job['id']}/manage", params={"token": job["token"]})
+    assert len(r.json()["bids"]) == 0
+    # withdrawing again -> 404 (no bid)
+    r = requests.delete(f"{API}/jobs/{job['id']}/bids/me", headers={"Authorization": f"Bearer {dtoken}"})
+    assert r.status_code == 404
+
+
+def test_customer_can_cancel_open_job():
+    job = _post_job()
+    dtoken = _driver_token()
+    requests.post(f"{API}/jobs/{job['id']}/bids", headers={"Authorization": f"Bearer {dtoken}"},
+                  json={"amount": 130}).raise_for_status()
+    r = requests.post(f"{API}/jobs/{job['id']}/cancel", params={"token": job["token"]})
+    assert r.status_code == 200 and r.json()["status"] == "cancelled" and r.json()["refund"] is False
+    view = requests.get(f"{API}/jobs/{job['id']}/manage", params={"token": job["token"]}).json()
+    assert view["status"] == "cancelled"
+    assert all(b["status"] == "declined" for b in view["bids"])
+
+
+def test_expired_job_hidden_from_drivers():
+    """An open job with a past date must not appear in the driver's available list."""
+    past = _post_job()
+    # force the date into the past directly via API is not possible; post with a past date
+    payload = {
+        "jobType": "House removals", "pickupFull": "9 Old Rd, Dundee DD2 1AA",
+        "deliveryFull": "4 Old Ave, Perth PH1 5BB", "date": "2020-01-01",
+        "customerName": "Old", "customerEmail": f"pytest+{uuid.uuid4().hex[:6]}@test.com",
+        "customerPhone": "07700900222", "originUrl": "https://test.local",
+    }
+    expired = requests.post(f"{API}/jobs", json=payload).json()
+    dtoken = _driver_token()
+    avail = requests.get(f"{API}/jobs/available", headers={"Authorization": f"Bearer {dtoken}"}).json()
+    ids = {j["id"] for j in avail}
+    assert expired["id"] not in ids
+    assert past["id"] in ids
+    # customer manage view flags it as expired
+    view = requests.get(f"{API}/jobs/{expired['id']}/manage", params={"token": expired["token"]}).json()
+    assert view["expired"] is True

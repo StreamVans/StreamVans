@@ -3,10 +3,10 @@ import { useParams, useSearchParams, Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Loader2, MapPin, Calendar, PoundSterling, ShieldCheck, Star, Truck, Phone, Mail,
-  CheckCircle2, Package, Clock, BadgeCheck,
+  CheckCircle2, Package, Clock, BadgeCheck, XCircle, Ban,
 } from "lucide-react";
 import useSeo from "../hooks/useSeo";
-import { manageJob, acceptBid, confirmJobComplete, reviewJob, getCheckoutStatus } from "../api";
+import { manageJob, acceptBid, confirmJobComplete, reviewJob, getCheckoutStatus, cancelJob } from "../api";
 import { BADGE_STYLES, JOB_STATUS } from "../marketplace";
 
 const Stars = ({ value, onChange, size = "h-7 w-7" }) => (
@@ -37,6 +37,7 @@ export default function JobManage() {
   const [rating, setRating] = useState(0);
   const [reviewText, setReviewText] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -104,6 +105,21 @@ export default function JobManage() {
     finally { setSubmittingReview(false); }
   };
 
+  const cancel = async () => {
+    const paid = job?.paymentStatus === "paid";
+    const msg = paid
+      ? "Cancel this job? Your payment will be refunded to you (processed by StreamVans) and the driver will be notified."
+      : "Cancel this job? Drivers will no longer be able to bid.";
+    if (!window.confirm(msg)) return;
+    setCancelling(true);
+    try {
+      const res = await cancelJob(id, token);
+      toast.success(res.refund ? "Job cancelled — a refund will be processed." : "Job cancelled.");
+      load();
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not cancel the job."); }
+    finally { setCancelling(false); }
+  };
+
   if (loading || verifying) {
     return (
       <div className="pt-32 pb-24 text-center" data-testid="job-manage-loading">
@@ -146,6 +162,17 @@ export default function JobManage() {
       </section>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 mt-10 space-y-8">
+        {/* Cancelled */}
+        {job.status === "cancelled" && (
+          <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center" data-testid="job-cancelled">
+            <Ban className="h-8 w-8 text-red-600 mx-auto" />
+            <p className="mt-2 text-sm text-red-900 font-semibold">This job has been cancelled.</p>
+            {job.refundStatus && (
+              <p className="mt-1 text-sm text-red-800">{job.refundStatus === "refunded" ? "Your refund has been processed." : "Your refund is being processed by StreamVans."}</p>
+            )}
+            <Link to="/post-job" className="mt-4 inline-block bg-brand text-white font-semibold px-6 py-3 rounded-xl hover:bg-navy transition-colors">Post a new job</Link>
+          </div>
+        )}
         {/* Status tracker (after booking) */}
         {isPaid && (
           <div className="bg-white rounded-2xl border border-slate-100 shadow-card p-6" data-testid="job-tracker">
@@ -219,6 +246,11 @@ export default function JobManage() {
         {/* Bids (open jobs) */}
         {job.status === "open" && (
           <div data-testid="bids-section">
+            {job.expired && (
+              <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800 flex gap-2" data-testid="job-expired">
+                <Clock className="h-4 w-4 shrink-0 mt-0.5" /> This job's date has passed, so it no longer appears to drivers. Post a new job with an updated date to receive fresh bids.
+              </div>
+            )}
             <h2 className="font-heading font-bold text-xl text-navy flex items-center gap-2"><PoundSterling className="h-5 w-5 text-bright" /> {job.bids.length} {job.bids.length === 1 ? "bid" : "bids"} received</h2>
             {job.bids.length === 0 ? (
               <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-ink/60" data-testid="bids-empty">No bids yet — verified drivers will start bidding soon. We'll email you when they do.</div>
@@ -254,6 +286,17 @@ export default function JobManage() {
               </div>
             )}
             <div className="mt-6 rounded-xl bg-sky/60 border border-slate-100 p-4 text-xs text-ink/70 flex gap-2"><ShieldCheck className="h-4 w-4 text-brand shrink-0 mt-0.5" /> When you book a driver, your payment is held securely by StreamVans (escrow) and only released to the driver once your job is completed. Contact details are unlocked after payment.</div>
+          </div>
+        )}
+
+        {/* Cancel job */}
+        {job.status !== "completed" && job.status !== "cancelled" && (
+          <div className="text-center pt-2" data-testid="cancel-job-section">
+            <button onClick={cancel} disabled={cancelling} data-testid="cancel-job-btn"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 disabled:opacity-60 transition-colors">
+              {cancelling ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
+              Cancel this job{job.paymentStatus === "paid" ? " (refund)" : ""}
+            </button>
           </div>
         )}
       </div>

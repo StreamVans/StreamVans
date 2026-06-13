@@ -1,0 +1,35 @@
+{
+  "summary": "Phase-2 POLISH frontend e2e PASSED. Verified (1) customer cancel-job flow on a fresh open job (banner + 'Post a new job' link + status badge=Cancelled + button removed after cancel), (2) driver withdraw-bid flow (bid submit→withdraw-<jobId> appears→click→bid removed, mybid-tag removed, toast 'Bid withdrawn.'), (3) staff Escrow & Payouts tab renders payouts-admin section correctly; refunds-section is conditionally hidden when no refund rows exist (matches design and request option b — paid-cancel refund path is backend-pytest-verified only), (4) demo open job JOB-E96ED15A renders with 1 bid £295 + book-bid-BID-BE4C382C + Cancel button (no expired notice as date is future 2026-09-15), (5) Regression: /book wizard and /quote calculator both render without errors (quote total £48 incl. VAT shown).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/quote Preferred Date input", "issues": ["Uses native browser <input type=date> picker (mm/dd/yyyy) rather than a shadcn Calendar — consistent with prior iterations, not introduced by Phase 2."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/test_reports/jobmanage_demo.png",
+    "/app/test_reports/cancel_done.png",
+    "/app/test_reports/withdraw_done.png",
+    "/app/test_reports/staff_payouts.png",
+    "/app/test_reports/book.png",
+    "/app/test_reports/quote.png"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "JobManage cancel() handler shows correct confirm() copy for paid vs open ('refund' wording only when paymentStatus===\"paid\") and refreshes via load() — verified.",
+    "DriverDashboard.withdraw() correctly calls DELETE /api/jobs/{id}/bids/me via withdrawBid(); UI re-fetches via load() and the withdraw-<jobId> + mybid-tag-<jobId> both disappear after success. Button only renders when j.myBid is truthy.",
+    "PayoutsAdmin renders refunds-section ONLY when refunds.length > 0 — this is correct UX (no empty heading shown). The Promise.all([adminPayouts, adminRefunds]) loads both lists in parallel.",
+    "JobManage shows the job-expired amber notice only when job.expired is true AND status==='open'. For the demo job JOB-E96ED15A (date 2026-09-15 future), notice correctly hidden.",
+    "Minor: After successful cancel the JobManage now hides the bids-section, tracker, and cancel button — confirmed by post-click DOM check (cancel-job-btn === null)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "skipped (request said frontend only; backend already 11/11 pytest in iteration_5)", "frontend": "100% (5/5 flows verified)"},
+  "test_credentials": "Driver driver1@test.com / Test1234 (verified) and Staff staff@streamvans.com / StreamVans2026! both still valid.",
+  "seed_data_creation": "Created 2 fresh jobs during this iteration: (a) JOB-D10B36A7 token=1a49aeb04605479b8cf0234352305ba6 — used for CANCEL test, now in status=cancelled; (b) JOB-3E3E098E token=e7777873be96452388537ef7316ea18c — used for WITHDRAW test, currently OPEN with 0 bids (driver1 bid was withdrawn). Demo job JOB-E96ED15A still has its 1 bid BID-BE4C382C (£295) and is OPEN — DO NOT cancel it (it's the canonical demo).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All 4 Phase-2 POLISH flows + 2 regression pages verified end-to-end through the public REACT_APP_BACKEND_URL. The 'Mark refunded' button click was NOT exercised in UI because no refund rows exist (refunds-section is correctly hidden by the `refunds.length > 0` guard in PayoutsAdmin.jsx:95). To exercise it next round, ask backend to call _finalize_job_payment on a fresh job then POST /api/jobs/{id}/cancel to generate a refund row — UI will then render the mark-refund-<jobId> button (already backend-verified in test_marketplace_extra.py). JOB-3E3E098E is a clean open job available for any follow-up bidding/cancel test.",
+  "rca of the issue": "No bugs uncovered in this round."
+}

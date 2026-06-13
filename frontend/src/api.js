@@ -84,6 +84,10 @@ export const confirmJobComplete = (jobId, token) =>
   http.post(`/jobs/${jobId}/confirm-complete`, null, { params: { token } }).then((r) => r.data);
 export const reviewJob = (jobId, token, rating, review) =>
   http.post(`/jobs/${jobId}/review`, { token, rating, review }).then((r) => r.data);
+export const cancelJob = (jobId, token) =>
+  http.post(`/jobs/${jobId}/cancel`, null, { params: { token } }).then((r) => r.data);
+export const withdrawBid = (token, jobId) =>
+  http.delete(`/jobs/${jobId}/bids/me`, authCfg(token)).then((r) => r.data);
 
 // ---- marketplace: jobs (public) ----
 export const uploadJobPhoto = (file) => {
@@ -103,5 +107,8 @@ export const adminJobBids = (token, jobId) => http.get(`/admin/jobs/${jobId}/bid
 export const adminPayouts = (token) => http.get("/admin/payouts", authCfg(token)).then((r) => r.data);
 export const adminMarkPayout = (token, jobId) =>
   http.patch(`/admin/jobs/${jobId}/payout`, {}, authCfg(token)).then((r) => r.data);
+export const adminRefunds = (token) => http.get("/admin/refunds", authCfg(token)).then((r) => r.data);
+export const adminMarkRefund = (token, jobId) =>
+  http.patch(`/admin/jobs/${jobId}/refund`, {}, authCfg(token)).then((r) => r.data);
 
 export const fileUrl = (fileId, token) => `${API}/files/${fileId}?token=${encodeURIComponent(token)}`;

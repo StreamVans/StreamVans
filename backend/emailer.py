@@ -461,3 +461,19 @@ def send_payout_due_admin(job: Dict[str, Any], driver: Dict[str, Any]) -> bool:
                       "The customer confirmed completion. Release the driver's payout from the escrow balance via the staff portal.",
                       rows, "", badge)
     return _send(_cfg("ADMIN_EMAIL", "info@streamvans.com"), f"[StreamVans Admin] Payout due — {job.get('id')}", html)
+
+
+def send_job_cancelled_driver(driver: Dict[str, Any], job: Dict[str, Any]) -> bool:
+    badge = ("<span style='display:inline-block;background:#fee2e2;color:#991b1b;font-size:12px;"
+             "font-weight:700;padding:6px 12px;border-radius:999px'>Job cancelled</span>")
+    rows = "".join([
+        _mkt_row("Job Ref", job.get("id")),
+        _mkt_row("Type", job.get("jobType")),
+        _mkt_row("Route", f"{job.get('pickupArea') or job.get('pickupFull')} → {job.get('deliveryArea') or job.get('deliveryFull')}"),
+    ])
+    html = _mkt_shell("A booked job has been cancelled",
+                      "The customer has cancelled this job. You are no longer expected to carry it out. "
+                      "Any payment held in escrow will be refunded to the customer — you will not be charged or paid for this job.",
+                      rows, "", badge)
+    return _send(driver.get("email"), f"StreamVans job {job.get('id')} cancelled", html)
+

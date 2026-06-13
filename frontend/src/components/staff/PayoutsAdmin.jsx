@@ -1,18 +1,21 @@
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Loader2, PoundSterling, CheckCircle2, Clock, Phone, Mail } from "lucide-react";
-import { adminPayouts, adminMarkPayout } from "../../api";
+import { Loader2, PoundSterling, CheckCircle2, Clock, Phone, Mail, Undo2 } from "lucide-react";
+import { adminPayouts, adminMarkPayout, adminRefunds, adminMarkRefund } from "../../api";
 import { JOB_STATUS } from "../../marketplace";
 
 export default function PayoutsAdmin({ token }) {
   const [rows, setRows] = useState([]);
+  const [refunds, setRefunds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setRows(await adminPayouts(token)); }
-    catch { toast.error("Could not load payouts."); }
+    try {
+      const [p, r] = await Promise.all([adminPayouts(token), adminRefunds(token)]);
+      setRows(p); setRefunds(r);
+    } catch { toast.error("Could not load payouts."); }
     finally { setLoading(false); }
   }, [token]);
 
@@ -22,6 +25,13 @@ export default function PayoutsAdmin({ token }) {
     setBusy(id);
     try { await adminMarkPayout(token, id); toast.success("Payout marked as paid."); load(); }
     catch (e) { toast.error(e?.response?.data?.detail || "Could not release payout."); }
+    finally { setBusy(null); }
+  };
+
+  const refund = async (id) => {
+    setBusy(id);
+    try { await adminMarkRefund(token, id); toast.success("Refund marked as processed."); load(); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Could not mark refund."); }
     finally { setBusy(null); }
   };
 
@@ -78,6 +88,38 @@ export default function PayoutsAdmin({ token }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Refunds */}
+      {refunds.length > 0 && (
+        <div className="pt-4 border-t border-slate-100" data-testid="refunds-section">
+          <h3 className="font-heading font-bold text-lg text-navy flex items-center gap-2"><Undo2 className="h-5 w-5 text-red-500" /> Refunds ({refunds.filter((r) => r.refundStatus === "due").length} due)</h3>
+          <div className="mt-3 space-y-3">
+            {refunds.map((r) => (
+              <div key={r.id} className="rounded-xl border border-red-100 bg-red-50/40 p-4" data-testid={`refund-${r.id}`}>
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs text-ink/50">{r.id}</span>
+                    <span className="inline-block bg-sky text-brand text-xs font-semibold px-2.5 py-1 rounded-full">{r.jobType}</span>
+                    <span className="text-sm font-bold text-navy">£{r.acceptedAmount}</span>
+                  </div>
+                  {r.refundStatus === "refunded" ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Refunded</span>
+                  ) : (
+                    <button onClick={() => refund(r.id)} disabled={busy === r.id} data-testid={`mark-refund-${r.id}`} className="inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors">
+                      {busy === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Mark refunded
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-4 text-xs text-ink/60">
+                  <span>{r.customerName}</span>
+                  {r.customerEmail && <span className="inline-flex items-center gap-1"><Mail className="h-3 w-3" /> {r.customerEmail}</span>}
+                  {r.customerPhone && <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" /> {r.customerPhone}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
