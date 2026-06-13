@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { Send, Loader2, CheckCircle2, Upload, X, ShieldCheck, Truck, FileText, ArrowRight } from "lucide-react";
 import useSeo from "../hooks/useSeo";
@@ -10,9 +10,10 @@ const inputCls = "rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text
 
 export default function PostJob() {
   useSeo("Post Your Removal, Logistics or Vehicle Transport Job", "Post a job and receive bids from verified StreamVans drivers and transport partners.", "/post-job");
+  const prefill = useLocation().state || {};
   const [form, setForm] = useState({
-    jobType: JOB_TYPES[0], pickupFull: "", deliveryFull: "",
-    date: "", timePreference: "", itemDescription: "", accessNotes: "", budget: "",
+    jobType: JOB_TYPES[0], pickupFull: prefill.pickupFull || "", deliveryFull: prefill.deliveryFull || "",
+    date: prefill.date || "", timePreference: "", itemDescription: prefill.itemDescription || "", accessNotes: "", budget: "",
     customerName: "", customerEmail: "", customerPhone: "",
   });
   const [photos, setPhotos] = useState([]);

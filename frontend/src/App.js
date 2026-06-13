@@ -18,6 +18,7 @@ import DriverLogin from "./pages/DriverLogin";
 import DriverDashboard from "./pages/DriverDashboard";
 import PostJob from "./pages/PostJob";
 import JobManage from "./pages/JobManage";
+import RevenueModelPage from "./pages/RevenueModelPage";
 import NotFound from "./pages/NotFound";
 import { SERVICES } from "./content";
 
@@ -41,6 +42,7 @@ function App() {
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/post-job" element={<PostJob />} />
           <Route path="/job/:id" element={<JobManage />} />
+          <Route path="/revenue-model" element={<RevenueModelPage />} />
           <Route path="/join-driver" element={<JoinDriver />} />
           <Route path="/driver/login" element={<DriverLogin />} />
           <Route path="/driver/dashboard" element={<DriverDashboard />} />

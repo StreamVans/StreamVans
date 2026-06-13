@@ -31,6 +31,15 @@ export default function About() {
         </div>
       </section>
       <MeetDirector />
+      <section className="section-soft py-16 sm:py-20" data-testid="vision-statement">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center">
+          <p className="text-bright font-semibold uppercase tracking-[0.2em] text-xs">Our Vision</p>
+          <blockquote className="mt-4 font-heading font-bold text-2xl sm:text-3xl text-navy leading-snug">
+            “To build the UK's most trusted transport marketplace by connecting customers with reliable, verified and professional transport providers — while creating opportunities for drivers and logistics businesses.”
+          </blockquote>
+          <Link to="/revenue-model" className="mt-7 inline-flex items-center gap-2 text-bright font-semibold hover:gap-3 transition-all">See how StreamVans works <ArrowRight className="h-4 w-4" /></Link>
+        </div>
+      </section>
       <VideoAd />
       <section className="section-soft py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">

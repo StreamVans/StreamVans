@@ -4,7 +4,7 @@ import { DIRECTOR } from "../../content";
 
 export default function MeetDirector() {
   return (
-    <section className="py-20 sm:py-24 bg-white" data-testid="meet-director-section">
+    <section id="founder" className="py-20 sm:py-24 bg-white scroll-mt-24" data-testid="meet-director-section">
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="reveal text-center max-w-2xl mx-auto">
           <p className="text-bright font-semibold uppercase tracking-wider text-sm">Leadership</p>

@@ -252,3 +252,93 @@ export const findLegal = (slug) => LEGAL_DOCS.find((d) => d.slug === slug);
 export const BUSINESS_SECTORS = [
   "Retailers", "E-commerce", "Construction Companies", "Property Companies", "Driving Schools", "Dealerships",
 ];
+
+// ============================================================
+// MARKETPLACE redesign content
+// ============================================================
+export const MARKETPLACE_IMAGES = {
+  driver: "https://images.unsplash.com/photo-1473655587843-eda8944061e8?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxNzV8MHwxfHNlYXJjaHwxfHxkZWxpdmVyeSUyMHZhbiUyMHNtaWxpbmclMjBkcml2ZXJ8ZW58MHx8fHwxNzgxMzkxMjkzfDA&ixlib=rb-4.1.0&q=85",
+  logistics: "https://images.unsplash.com/photo-1565793298595-6a879b1d9492?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1Mjh8MHwxfHNlYXJjaHwxfHxsb2dpc3RpY3MlMjBmbGVldHxlbnwwfHx8fDE3ODEzOTEyOTN8MA&ixlib=rb-4.1.0&q=85",
+  customer: "https://images.pexels.com/photos/4554242/pexels-photo-4554242.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+  road: "https://images.unsplash.com/photo-1695222833131-54ee679ae8e5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1Mjh8MHwxfHNlYXJjaHwyfHxsb2dpc3RpY3MlMjBmbGVldHxlbnwwfHx8fDE3ODEzOTEyOTN8MA&ixlib=rb-4.1.0&q=85",
+};
+
+export const TRUST_BAR = [
+  "Verified Drivers", "Secure Payments", "Nationwide Coverage",
+  "Insured Transport Partners", "Live Tracking", "Customer Protection",
+];
+
+// Homepage marketplace services (8 icon cards). `to` maps to existing routes.
+export const MARKETPLACE_SERVICES = [
+  { title: "Removals", icon: "Truck", desc: "Home & office removals with verified, insured movers.", to: "/removals" },
+  { title: "House Moves", icon: "Home", desc: "Single-item to full-home moves at competitive prices.", to: "/removals" },
+  { title: "Logistics Deliveries", icon: "PackageCheck", desc: "Same-day, multi-drop and courier deliveries UK-wide.", to: "/logistics" },
+  { title: "Vehicle Transport", icon: "CarFront", desc: "Car transport, auction collection & dealer delivery.", to: "/vehicle-transport" },
+  { title: "Van Hire", icon: "Caravan", desc: "Self-drive or with-driver Transit & Luton van hire.", to: "/van-hire" },
+  { title: "Driving School Vehicles", icon: "GraduationCap", desc: "Manual & automatic lesson and dual-control cars.", to: "/driving-school" },
+  { title: "Business Logistics", icon: "Building2", desc: "Contract logistics & dedicated fleet for businesses.", to: "/business" },
+  { title: "Construction Deliveries", icon: "HardHat", desc: "Materials, plant and site deliveries on schedule.", to: "/business" },
+];
+
+export const HOW_CUSTOMER = [
+  "Post your job", "Receive competitive quotes", "Choose your preferred transporter",
+  "Pay securely", "Track your job", "Leave a review",
+];
+export const HOW_DRIVER = [
+  "Register for free", "Upload your documents", "Get verified",
+  "Bid for jobs", "Complete the work", "Get paid",
+];
+
+export const COMPARISON = [
+  { feature: "Multiple Quotes", streamvans: true, traditional: false },
+  { feature: "Verified Drivers", streamvans: true, traditional: "varies" },
+  { feature: "Secure Deposits (Escrow)", streamvans: true, traditional: false },
+  { feature: "Nationwide Network", streamvans: true, traditional: "limited" },
+  { feature: "Driver Ratings", streamvans: true, traditional: false },
+  { feature: "Online Booking", streamvans: true, traditional: "limited" },
+];
+
+export const DRIVER_BENEFITS = [
+  { icon: "BadgeCheck", title: "Free registration", desc: "Join the network at no cost — no sign-up fees." },
+  { icon: "Ban", title: "No monthly fees", desc: "Keep more of what you earn. No subscriptions required." },
+  { icon: "Briefcase", title: "Access to jobs", desc: "Bid on a steady stream of customer jobs near you." },
+  { icon: "CalendarCheck", title: "Weekly payouts", desc: "Reliable payments released after each completed job." },
+  { icon: "MapPinned", title: "Nationwide opportunities", desc: "Work local or long-distance, right across the UK." },
+];
+
+export const BUSINESS_SOLUTIONS = [
+  "Multi-drop deliveries", "Last-mile delivery", "Contract logistics",
+  "Fleet support", "Retail distribution", "Construction logistics",
+];
+
+export const REVENUE_MODEL = {
+  customers: {
+    title: "For Customers",
+    icon: "Users",
+    items: [
+      { title: "Instant booking", desc: "Post a job and get matched with verified transport providers in minutes." },
+      { title: "Competitive bids", desc: "Compare multiple quotes side by side and choose the best value." },
+      { title: "Secure payments", desc: "Funds are held safely in escrow and only released on completion." },
+    ],
+  },
+  drivers: {
+    title: "For Drivers",
+    icon: "Truck",
+    items: [
+      { title: "Free registration", desc: "Join the partner network with zero sign-up cost." },
+      { title: "Job opportunities", desc: "Bid on a constant flow of customer jobs nationwide." },
+      { title: "Performance ratings", desc: "Build your reputation with reviews and earn higher-tier badges." },
+    ],
+  },
+  revenue: {
+    title: "StreamVans Revenue",
+    icon: "PoundSterling",
+    items: [
+      { title: "5% commission", desc: "A simple 5% commission on completed jobs — only when drivers earn." },
+      { title: "Premium listings", desc: "Optional featured placement so drivers win more high-value jobs." },
+      { title: "Business accounts", desc: "Invoiced corporate accounts and contract logistics for companies." },
+      { title: "Driver subscriptions", desc: "Optional premium driver memberships (coming soon)." },
+    ],
+  },
+};
+

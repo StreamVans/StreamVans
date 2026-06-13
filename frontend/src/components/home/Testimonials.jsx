@@ -4,7 +4,7 @@ import SectionHeading from "../common/SectionHeading";
 
 export default function Testimonials() {
   return (
-    <section className="section-soft py-20 sm:py-24">
+    <section className="section-soft py-20 sm:py-24" data-testid="testimonials">
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <SectionHeading eyebrow="Customer Reviews" title="What our customers say" subtitle="Real, friendly service across Scotland and the UK." />
         <div className="mt-12 grid md:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -32,6 +32,15 @@ export default function Footer() {
             <div>Reg. Office: {BUSINESS_INFO.registeredAddress}</div>
             <div>Trading: {BUSINESS_INFO.tradingAddress}</div>
           </div>
+          <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            <Link to="/post-job" className="hover:text-bright transition-colors">Post a Job</Link>
+            <Link to="/join-driver" className="hover:text-bright transition-colors">Become a Driver</Link>
+            <Link to="/driver/login" className="hover:text-bright transition-colors">Driver Login</Link>
+            <Link to="/fleet" className="hover:text-bright transition-colors">Fleet</Link>
+            <Link to="/areas" className="hover:text-bright transition-colors">Service Areas</Link>
+            <Link to="/revenue-model" className="hover:text-bright transition-colors">Revenue Model</Link>
+            <Link to="/business" className="hover:text-bright transition-colors">Business</Link>
+          </div>
         </div>
 
         <div>
