@@ -14,6 +14,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import logging
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Optional, Dict, Any
+import re
 import uuid
 from datetime import datetime, timezone, timedelta
 import jwt
@@ -164,7 +165,7 @@ class DriverLoginInput(BaseModel):
 
 class JobPostInput(BaseModel):
     jobType: str
-    pickupArea: str
+    pickupArea: str = ""
     pickupFull: str = ""
     deliveryArea: str = ""
     deliveryFull: str = ""
@@ -729,6 +730,32 @@ async def serve_file(file_id: str, authorization: Optional[str] = Header(None), 
 
 
 # ================= JOBS =================
+# UK postcode outward code (e.g. "DD1", "EH3", "SW1A"). Matched at the start of a postcode.
+_UK_POSTCODE_RE = re.compile(r"\b([A-Z]{1,2}\d[A-Z\d]?)\s*\d[A-Z]{2}\b", re.IGNORECASE)
+
+
+def _extract_area(full_address: str) -> str:
+    """Privacy-safe 'general area' derived server-side from a full address.
+
+    Priority: UK postcode outward code -> city (last comma segment) -> "" (no leak).
+    NEVER returns the full street address, even when the input has no commas.
+    """
+    if not full_address:
+        return ""
+    text = full_address.strip()
+    m = _UK_POSTCODE_RE.search(text)
+    if m:
+        return m.group(1).upper()
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    if len(parts) >= 2:
+        # Last segment is typically the city/town. Strip any trailing postcode fragment.
+        city = parts[-1]
+        city = re.sub(r"\b[A-Z]{1,2}\d[A-Z\d]?\b", "", city, flags=re.IGNORECASE).strip()
+        return city or parts[-1]
+    # Single segment, no comma, no postcode: cannot safely identify an area -> hide it.
+    return ""
+
+
 def _job_public(j: dict) -> dict:
     """Privacy-safe job for drivers: general areas only, NO contact / full address."""
     return {
@@ -745,6 +772,10 @@ async def create_job(data: JobPostInput):
     job_id = f"JOB-{uuid.uuid4().hex[:8].upper()}"
     doc = {"id": job_id, **data.dict(), "photos": data.photoFileIds, "status": "open", "createdAt": now_iso()}
     doc.pop("photoFileIds", None)
+    # Privacy: derive the driver-visible general area server-side and DISCARD any
+    # client-supplied area so the full street address can never leak pre-deposit.
+    doc["pickupArea"] = _extract_area(data.pickupFull)
+    doc["deliveryArea"] = _extract_area(data.deliveryFull)
     await db.jobs.insert_one(doc)
     if data.photoFileIds:
         await db.files.update_many({"id": {"$in": data.photoFileIds}}, {"$set": {"ownerId": job_id}})

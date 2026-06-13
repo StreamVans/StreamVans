@@ -11,7 +11,7 @@ const inputCls = "rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text
 export default function PostJob() {
   useSeo("Post Your Removal, Logistics or Vehicle Transport Job", "Post a job and receive bids from verified StreamVans drivers and transport partners.", "/post-job");
   const [form, setForm] = useState({
-    jobType: JOB_TYPES[0], pickupArea: "", pickupFull: "", deliveryArea: "", deliveryFull: "",
+    jobType: JOB_TYPES[0], pickupFull: "", deliveryFull: "",
     date: "", timePreference: "", itemDescription: "", accessNotes: "", budget: "",
     customerName: "", customerEmail: "", customerPhone: "",
   });
@@ -81,8 +81,8 @@ export default function PostJob() {
           <div className="grid sm:grid-cols-2 gap-4 mt-2">
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Job Type<select data-testid="job-type" className={inputCls} value={form.jobType} onChange={(e) => set("jobType", e.target.value)}>{JOB_TYPES.map((t) => (<option key={t}>{t}</option>))}</select></label>
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Preferred Budget (£)<input data-testid="job-budget" className={inputCls} value={form.budget} onChange={(e) => set("budget", e.target.value)} placeholder="e.g. 250" /></label>
-            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Pickup Address<input required data-testid="job-pickup" className={inputCls} value={form.pickupFull} onChange={(e) => { set("pickupFull", e.target.value); set("pickupArea", e.target.value.split(",").slice(-1)[0].trim() || e.target.value); }} placeholder="Full pickup address" /></label>
-            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Delivery Address<input required data-testid="job-delivery" className={inputCls} value={form.deliveryFull} onChange={(e) => { set("deliveryFull", e.target.value); set("deliveryArea", e.target.value.split(",").slice(-1)[0].trim() || e.target.value); }} placeholder="Full delivery address" /></label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Pickup Address<input required data-testid="job-pickup" className={inputCls} value={form.pickupFull} onChange={(e) => set("pickupFull", e.target.value)} placeholder="Full pickup address" /></label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Delivery Address<input required data-testid="job-delivery" className={inputCls} value={form.deliveryFull} onChange={(e) => set("deliveryFull", e.target.value)} placeholder="Full delivery address" /></label>
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Job Date<input type="date" data-testid="job-date" className={inputCls} value={form.date} onChange={(e) => set("date", e.target.value)} /></label>
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Preferred Time<input data-testid="job-time" className={inputCls} value={form.timePreference} onChange={(e) => set("timePreference", e.target.value)} placeholder="e.g. Morning / flexible" /></label>
           </div>
