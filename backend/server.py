@@ -1195,7 +1195,8 @@ async def admin_payouts(_: dict = Depends(require_staff)):
         d = await db.drivers.find_one({"id": j.get("assignedDriverId")})
         out.append({
             "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
-            "payoutStatus": j.get("payoutStatus"), "acceptedAmount": j.get("acceptedAmount"),
+            "payoutStatus": j.get("payoutStatus"), "amount": j.get("acceptedAmount"),
+            "acceptedAmount": j.get("acceptedAmount"),
             "commission": j.get("commission"), "driverEarnings": j.get("driverEarnings"),
             "paidAt": j.get("paidAt"), "completedAt": j.get("completedAt"),
             "payoutPaidAt": j.get("payoutPaidAt"),

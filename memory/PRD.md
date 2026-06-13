@@ -18,6 +18,35 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-13 (fork) — Marketplace Phase 2: Bidding + Manual-Payout Escrow
+- **P0 privacy fix (DONE):** `pickupArea`/`deliveryArea` now derived **server-side** in
+  `_extract_area()` (UK outward postcode → city → "" no-leak). Removed the client-side fallback in
+  `PostJob.jsx` that leaked full streets on comma-less addresses. Drivers' `/api/jobs/available`
+  only ever sees the general area, never street/contact. Verified (pytest + testing agent).
+- **Escrow model = MANUAL PAYOUT (user chose option b):** customer pays the accepted bid via the
+  existing Stripe Checkout → funds sit in StreamVans' own account (= escrow). App tracks 5%
+  commission + 95% driver earnings in a ledger; staff release payout manually. NO Stripe Connect.
+  (Reason: preview key `sk_test_emergent` only works via emergentintegrations wrapper, not raw
+  Connect. Auto-payouts/Connect deferred to a future phase if user provides a real Stripe test key.)
+- **Bidding:** drivers submit/update bids (`POST /api/jobs/{id}/bids`, one bid per driver, verified
+  only). Customer reviews & compares bids on a tokened manage page `/job/{id}?token=` and books one.
+- **Accept + escrow:** `POST /api/jobs/{id}/accept-bid` → Stripe Checkout (metadata kind=job).
+  `checkout_status` + webhook branch on `kind=='job'` → `_finalize_job_payment`: assigns driver,
+  holds escrow, computes commission/earnings, declines other bids, unlocks contacts both ways.
+- **Status lifecycle:** accepted → en_route → loading → delivered (driver) → completed (customer
+  confirms) with forward-only guard. `PATCH /api/jobs/{id}/driver-status`, `/confirm-complete`.
+- **Ratings & reviews:** customer rates 1–5 after completion (`/review`); updates driver aggregate.
+- **Driver badges:** Bronze/Silver/Gold/Platinum by completed-job count, shown on dashboard + bids.
+- **Driver dashboard rebuilt:** tabs Available (bid form) / My Jobs (status updates + unlocked
+  customer contact + full address) / My Bids; header badge + stats (completed/rating/earnings).
+- **Staff portal:** new "Escrow & Payouts" tab (`PayoutsAdmin`) — escrow/due/commission totals +
+  "Release payout" (`PATCH /api/admin/jobs/{id}/payout`). Job Posts tab now shows status + bids.
+- **Emails (`emailer.py`):** job-posted, new-bid, driver-confirmed-customer, bid-won-driver,
+  status-update, payout-due-admin. Customer manage link emailed on post.
+- **Tests:** `/app/backend/tests/test_marketplace.py` (3 e2e, passing). Testing agent iteration_5:
+  100% backend (8/8) + frontend. test_credentials.md unchanged.
+
+
 ### 2026-06-09 (fork) — Instant Quote live pricing + /api/config stripeMode
 - **"Get your instant quote" now calculates a live price** using the SAME engine as online
   booking (`computeQuote` + `DynamicFields` from `mock.js`/`booking/`). QuoteForm.jsx rebuilt:
@@ -116,8 +145,15 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Deployed app (prod) uses real OS env vars (Stripe LIVE, SendGrid verified).
 
 ## Backlog / Next
-- P1: Twilio SMS alerts to owner for confirmed bookings & successful payments (DEFERRED by user;
+- **P1 — Marketplace Phase 2 polish:** balance/contact gating edge cases; cancel-job + refund flow;
+  driver decline; bid expiry; customer re-open job if no bids.
+- **P1 — Stripe Connect (auto-payout) upgrade:** if user provides a real Stripe **test** key + enables
+  Connect, replace manual payout with Express onboarding (driver bank) + automatic 95% transfer on
+  completion. Code path isolated in `_finalize_job_payment` / `admin_mark_payout`.
+- **P2 — Marketplace Phase 3:** driver subscriptions (£19.99/£49.99 Stripe recurring), business
+  accounts (invoicing), dedicated vehicle-transport section.
+- **P3 — Marketplace Phase 4:** live GPS tracking, AI quote assistant (LLM).
+- **P1:** Twilio SMS alerts to owner for confirmed bookings & successful payments (DEFERRED by user;
   needs Auth Token + from-number + destination number; user previously shared Twilio SID AC53b0...eb8).
-- P2: Add min-signal (email OR phone) guard on /bookings/started to avoid bot spam.
-- P2: Status enum validation on PATCH /bookings/{id}/status.
-- Future: Stripe test→live already handled in prod via env.
+- **P2:** Add min-signal (email OR phone) guard on /bookings/started to avoid bot spam.
+- **P2:** Status enum validation on PATCH /bookings/{id}/status.
