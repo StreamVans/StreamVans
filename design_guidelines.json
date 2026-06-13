@@ -1,0 +1,195 @@
+{
+  "theme": "LIGHT",
+  "archetype": "4 (Swiss & High-Contrast)",
+  "rationale": "As a UK transport marketplace platform bridging customers, drivers, and B2B logistics, StreamVans demands an authoritative, highly legible, functional design. Trust is paramount. We build on the existing blue brand identity (Navy, Brand, Bright, Sky) using stark contrasts, strict alignment, and a 'control room' vibe that communicates efficiency and scale.",
+  "global_rules": {
+    "spacing": "Generous Spacing Philosophy. Use p-8 to p-16 for section padding. Containers with borders MUST have internal padding of at least p-6.",
+    "alignment": "Optical alignment over geometrical. Left-align dense data, paragraphs, and forms. Center-align hero elements or trust bars for symmetry only where necessary.",
+    "border_radius": "Max 8px (rounded or rounded-md). Use subtle roundness to retain the authoritative Swiss feel.",
+    "components": "Go cardless where possible, or use flat 1px subtle borders (border-border) with no soft shadows. Only use sharp, crisp shadows or no shadows at all.",
+    "testing": "All interactive and key informational elements MUST include a data-testid attribute (e.g. data-testid=\"post-job-cta\")."
+  },
+  "typography": {
+    "headings": {
+      "font": "Poppins (existing config)",
+      "usage": "H1 maxes at text-5xl to text-6xl. MUST use tracking-tight and font-bold. Never center standard sections—left align for structural authority.",
+      "overline": "Uppercase, text-xs or text-sm, wide spacing (tracking-[0.2em]) for labels (e.g. 'FOR DRIVERS', 'FOR BUSINESS')."
+    },
+    "body": {
+      "font": "Inter (existing config)",
+      "usage": "Use leading-relaxed. Max body text size text-lg for subtitles. Never use Inter for massive display text."
+    }
+  },
+  "colors": {
+    "base": {
+      "navy": "#002C66",
+      "brand": "#075AA5",
+      "bright": "#0277D6",
+      "sky": "#EAF7FF",
+      "ink": "#12213A",
+      "background": "#FFFFFF",
+      "border": "hsl(var(--border))"
+    },
+    "ctas": {
+      "customer_quote": {
+        "label": "Get Instant Quote",
+        "bg": "bg-emerald-600",
+        "hover": "hover:bg-emerald-700",
+        "text": "text-white"
+      },
+      "customer_job": {
+        "label": "Post a Job",
+        "bg": "bg-bright",
+        "hover": "hover:bg-brand",
+        "text": "text-white"
+      },
+      "driver_signup": {
+        "label": "Become a Driver",
+        "bg": "bg-orange-500",
+        "hover": "hover:bg-orange-600",
+        "text": "text-white"
+      }
+    },
+    "rules": {
+      "contrast": "Never use pure #000000. Tint grays with a hint of blue. Ensure text meets APCA standards. All hover states must be explicitly declared for text.",
+      "surfaces": "Use Solid Backgrounds with a hard bottom border for headers. Do not use glassmorphism unless the background is extremely noisy."
+    }
+  },
+  "media": {
+    "image_urls": [
+      {
+        "category": "hero_driver",
+        "url": "https://images.unsplash.com/photo-1473655587843-eda8944061e8?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxNzV8MHwxfHNlYXJjaHwxfHxkZWxpdmVyeSUyMHZhbiUyMHNtaWxpbmclMjBkcml2ZXJ8ZW58MHx8fHwxNzgxMzkxMjkzfDA&ixlib=rb-4.1.0&q=85",
+        "description": "Van driver smiling - use in hero collage or driver network section"
+      },
+      {
+        "category": "hero_logistics",
+        "url": "https://images.unsplash.com/photo-1565793298595-6a879b1d9492?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1Mjh8MHwxfHNlYXJjaHwxfHxsb2dpc3RpY3MlMjBmbGVldHxlbnwwfHx8fDE3ODEzOTEyOTN8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Logistics fleet / trucks - use in hero collage or business solutions"
+      },
+      {
+        "category": "hero_customer",
+        "url": "https://images.pexels.com/photos/4554242/pexels-photo-4554242.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Moving boxes for removals customer - use in hero or customer section"
+      },
+      {
+        "category": "founder_headshot",
+        "url": "https://images.unsplash.com/photo-1600878459138-e1123b37cb30?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzV8MHwxfHNlYXJjaHwxfHxwcm9mZXNzaW9uYWwlMjBtYW4lMjBzbWlsaW5nfGVufDB8fHx8MTc4MTM5MTI5M3ww&ixlib=rb-4.1.0&q=85",
+        "description": "Dr. Leonard Maxwell Livingstone photo for About page"
+      },
+      {
+        "category": "vehicle_transport",
+        "url": "https://images.unsplash.com/photo-1695222833131-54ee679ae8e5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1Mjh8MHwxfHNlYXJjaHwyfHxsb2dpc3RpY3MlMjBmbGVldHxlbnwwfHx8fDE3ODEzOTEyOTN8MA&ixlib=rb-4.1.0&q=85",
+        "description": "Truck driving on road - use in Business Logistics or Future of Transport"
+      }
+    ],
+    "icons": "Use lucide-react (already installed). Phosphor Icons recommended for dense dashboards if added later."
+  },
+  "sections_blueprint": [
+    {
+      "name": "Hero",
+      "component": "Hero",
+      "layout": "Grid cols-1 lg:grid-cols-2 gap-12 items-center. Left side text & CTAs, Right side bento-grid image collage (removals van, delivery driver, customer).",
+      "content": {
+        "headline": "The UK's Trusted Logistics & Transport Marketplace",
+        "subheadline": "Connect with verified drivers, movers, and transport providers for removals, logistics, vehicle transport, and van hire across the UK.",
+        "ctas": [
+          {"label": "Get Instant Quote", "color": "green", "testid": "hero-cta-quote"},
+          {"label": "Post a Job", "color": "blue", "testid": "hero-cta-post"},
+          {"label": "Become a Driver", "color": "orange", "testid": "hero-cta-driver"}
+        ]
+      }
+    },
+    {
+      "name": "Trust Bar",
+      "component": "TrustBar (New or appended to Hero)",
+      "layout": "Full width flex row, border-y border-border, py-4 bg-slate-50 overflow-hidden.",
+      "content": "Verified Drivers • Secure Payments • Nationwide Coverage • Insured Transport Partners • Live Tracking • Customer Protection",
+      "styling": "Use tiny text (text-xs tracking-widest uppercase) with check icons."
+    },
+    {
+      "name": "How It Works",
+      "component": "HowItWorks",
+      "layout": "Two equal columns (grid md:grid-cols-2 gap-8).",
+      "content": {
+        "column_1": "For Customers: Post job, Receive quotes, Choose transporter, Pay securely, Track job, Leave review.",
+        "column_2": "For Drivers: Register free, Upload docs, Get verified, Bid for jobs, Complete work, Get paid."
+      },
+      "styling": "Use numbered lists with solid borders. High contrast backgrounds (e.g. one white column, one very pale sky column) to differentiate user roles."
+    },
+    {
+      "name": "Services",
+      "component": "ServicesOverview",
+      "layout": "CSS Grid 4 cols (md:grid-cols-2 lg:grid-cols-4).",
+      "content": "8 items: Removals, House Moves, Logistics Deliveries, Vehicle Transport, Van Hire, Driving School Vehicles, Business Logistics, Construction Deliveries.",
+      "styling": "Use flat squares (no massive shadows), 1px border. Hover state transforms border color to Brand #075AA5. Lucide icons in top left."
+    },
+    {
+      "name": "Job Marketplace",
+      "component": "MarketplaceCTA",
+      "layout": "Wide container, heavy padding (p-12). Contains a prominent inline form.",
+      "content": {
+        "headline": "Need Transport? Post your job and receive quotes from verified transport providers.",
+        "fields": "Pickup, Delivery, Date, Description.",
+        "button": "Post a Job (Blue)"
+      },
+      "styling": "Use a subtle gray or sky background. Form inputs should be Shadcn standard but customized to remove pure white harshness if on gray."
+    },
+    {
+      "name": "Driver Network",
+      "component": "DriverNetwork (Replace BusinessCTA or create new)",
+      "layout": "Dark theme block to break page flow. bg-navy text-white.",
+      "content": {
+        "headline": "Join the StreamVans Driver Network",
+        "benefits": "Free registration, No monthly fees, Access to jobs, Weekly payouts, Nationwide opportunities.",
+        "button": "Become a Partner Driver (Orange)"
+      }
+    },
+    {
+      "name": "Comparison Table",
+      "component": "WhyChooseUs",
+      "layout": "Center-aligned table or structured grid.",
+      "content": "StreamVans vs Traditional Transport Companies across: Multiple Quotes, Verified Drivers, Secure Deposits, Nationwide Network, Driver Ratings, Online Booking.",
+      "styling": "Use green checks for StreamVans, red/gray crosses for Traditional. Table must have border-collapse and subtle cell borders."
+    },
+    {
+      "name": "Reviews",
+      "component": "Testimonials",
+      "layout": "Bento-style review cards. 3-4 visible.",
+      "content": "Customer testimonials with dummy Google/Trustpilot star badges.",
+      "styling": "Simple cards, muted text for roles/names."
+    },
+    {
+      "name": "Business Solutions",
+      "component": "BusinessCTA",
+      "layout": "Grid cols-2. Image on left, bullet points on right.",
+      "content": "Multi-drop deliveries, Last-mile delivery, Contract logistics, Fleet support, Retail distribution, Construction logistics. Button: Request Business Quote.",
+      "styling": "Use logistics_fleet image. Professional, sterile tech look."
+    },
+    {
+      "name": "Closing CTA",
+      "component": "FutureOfTransport (New)",
+      "layout": "Massive text, heavy padding.",
+      "content": "Building the Future of UK Transport.",
+      "styling": "Center aligned. H1 massive scaling text-5xl md:text-7xl with negative tracking."
+    }
+  ],
+  "pages_blueprint": {
+    "About": {
+      "content": "Founder Profile: Dr. Leonard Maxwell Livingstone (PhD Energy Economics & Policy, PMP, Entrepreneur, Community Development Advocate). Vision statement of modernizing UK transport.",
+      "styling": "Use founder_headshot image in an elegant 2-col editorial layout. High contrast Serif or stark Sans-serif for quotes."
+    },
+    "Revenue_Model": {
+      "content": "Breakdown for Customers, for Drivers, and StreamVans Revenue (5% commission, premium listings, business accounts, driver subscriptions).",
+      "styling": "Clear data visualization tables or step cards. Do not hide behind complex accordions; display openly for transparency."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Load this JSON to guide all styling and content choices.",
+    "Implement the pages and components listed in 'sections_blueprint' inside /app/frontend/src/components/home/ or /pages/.",
+    "Ensure the hero has three distinct CTA buttons with the specified colors (Green, Blue, Orange) and explicitly map them with data-testid.",
+    "Do NOT use generic placeholder image URLs (like via.placeholder). ONLY use the URLs provided in the media section.",
+    "Apply strict UK spelling where applicable (e.g. 'transport', 'logistics').",
+    "Refactor existing React components to inject this marketplace-centric design over the old removals company design."
+  ]
+}
