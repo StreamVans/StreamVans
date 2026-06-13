@@ -16,6 +16,7 @@ const MAIN_NAV = [
 export default function Header() {
   const [open, setOpen] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
+  const [marketOpen, setMarketOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -74,6 +75,23 @@ export default function Header() {
             </div>
             <NavLink to="/fleet" className={linkCls}>Fleet</NavLink>
             <NavLink to="/areas" className={linkCls}>Areas</NavLink>
+            <div className="relative" onMouseEnter={() => setMarketOpen(true)} onMouseLeave={() => setMarketOpen(false)}>
+              <button className="inline-flex items-center gap-1 text-sm font-medium text-ink/80 hover:text-bright transition-colors">
+                Marketplace <ChevronDown className="h-4 w-4" />
+              </button>
+              {marketOpen && (
+                <div className="absolute left-0 top-full pt-3 w-60">
+                  <div className="bg-white rounded-xl shadow-card border border-slate-100 p-2">
+                    <div className="px-3 pt-1 pb-1 text-[11px] font-semibold uppercase text-ink/40">For Customers</div>
+                    <Link to="/post-job" className="block px-3 py-2 rounded-lg text-sm text-ink/80 hover:bg-sky hover:text-brand transition-colors">Post a Job for Drivers to Bid</Link>
+                    <div className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase text-ink/40">For Drivers</div>
+                    <Link to="/join-driver" className="block px-3 py-2 rounded-lg text-sm text-ink/80 hover:bg-sky hover:text-brand transition-colors">Join as a Driver</Link>
+                    <Link to="/driver/dashboard" className="block px-3 py-2 rounded-lg text-sm text-ink/80 hover:bg-sky hover:text-brand transition-colors">Available Jobs</Link>
+                    <Link to="/driver/login" className="block px-3 py-2 rounded-lg text-sm text-ink/80 hover:bg-sky hover:text-brand transition-colors">Driver Login</Link>
+                  </div>
+                </div>
+              )}
+            </div>
             <NavLink to="/business" className={linkCls}>Business</NavLink>
             <NavLink to="/about" className={linkCls}>About</NavLink>
             <NavLink to="/contact" className={linkCls}>Contact</NavLink>
@@ -98,6 +116,13 @@ export default function Header() {
               {SERVICES.map((s) => (
                 <Link key={s.slug} to={`/${s.slug}`} onClick={() => setOpen(false)} className="block py-2 text-sm text-ink/80">{s.nav}</Link>
               ))}
+            </div>
+            <div className="py-3 border-b border-slate-50">
+              <div className="text-xs font-semibold uppercase text-ink/40 mb-2">Marketplace</div>
+              <Link to="/post-job" onClick={() => setOpen(false)} className="block py-2 text-sm text-ink/80">Post a Job</Link>
+              <Link to="/join-driver" onClick={() => setOpen(false)} className="block py-2 text-sm text-ink/80">Join as a Driver</Link>
+              <Link to="/driver/dashboard" onClick={() => setOpen(false)} className="block py-2 text-sm text-ink/80">Available Jobs</Link>
+              <Link to="/driver/login" onClick={() => setOpen(false)} className="block py-2 text-sm text-ink/80">Driver Login</Link>
             </div>
             <Link to="/book" onClick={() => setOpen(false)} className="py-3 text-ink/80 font-medium border-b border-slate-50">Book Online</Link>
             <Link to="/quote" onClick={() => setOpen(false)} className="mt-3 inline-flex items-center justify-center gap-2 bg-brand text-white font-semibold px-4 py-3 rounded-lg">Get Quote</Link>

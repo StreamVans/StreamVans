@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, BackgroundTasks
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, BackgroundTasks, UploadFile, File, Form, Header, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from pathlib import Path
@@ -26,6 +26,9 @@ from emergentintegrations.payments.stripe.checkout import (
     StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
 )
 from emailer import send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification
+from fastapi.responses import Response
+from auth import hash_password, verify_password, create_driver_token, decode_driver_token
+from storage import put_object, get_object, init_storage, content_type_for, ALLOWED_EXT, MAX_FILE_BYTES, APP_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +143,47 @@ class QuoteRequestInput(BaseModel):
     description: str = ""
 
 
+# ---------------- Marketplace models ----------------
+class DriverRegisterInput(BaseModel):
+    name: str
+    email: EmailStr
+    phone: str
+    password: str
+    vehicleType: str = ""
+    vehicleReg: str = ""
+    vehicleMakeModel: str = ""
+    businessName: str = ""
+    businessNumber: str = ""
+    rightToWork: str = ""
+
+
+class DriverLoginInput(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class JobPostInput(BaseModel):
+    jobType: str
+    pickupArea: str
+    pickupFull: str = ""
+    deliveryArea: str = ""
+    deliveryFull: str = ""
+    date: str = ""
+    timePreference: str = ""
+    itemDescription: str = ""
+    accessNotes: str = ""
+    budget: str = ""
+    customerName: str
+    customerEmail: EmailStr
+    customerPhone: str
+    photoFileIds: List[str] = []
+
+
+class DriverStatusInput(BaseModel):
+    status: str
+    note: str = ""
+
+
 # ---------------- Auth helpers ----------------
 def create_token(email: str) -> str:
     payload = {"sub": email, "role": "staff", "exp": datetime.now(timezone.utc) + timedelta(hours=12)}
@@ -182,6 +226,45 @@ async def availability_for_resource(resource_id: str, date: str, slot: str) -> b
         if slots_conflict(b["slot"], slot):
             return False
     return True
+
+
+async def get_current_driver(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> dict:
+    if not creds:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = decode_driver_token(creds.credentials)
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Session expired")
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    driver = await db.drivers.find_one({"id": payload["sub"]})
+    if not driver:
+        raise HTTPException(status_code=401, detail="Driver not found")
+    return clean(driver)
+
+
+def driver_public(d: dict) -> dict:
+    d = clean(d)
+    d.pop("password_hash", None)
+    return d
+
+
+async def _resolve_viewer(token: Optional[str]):
+    """Map a bearer token to ('staff', payload) / ('driver', driver_doc) / (None, None)."""
+    if not token:
+        return None, None
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+    except jwt.PyJWTError:
+        return None, None
+    role = payload.get("role")
+    if role == "staff":
+        return "staff", payload
+    if role == "driver":
+        driver = await db.drivers.find_one({"id": payload.get("sub")})
+        if driver:
+            return "driver", driver
+    return None, None
 
 
 # ---------------- Routes ----------------
@@ -553,6 +636,161 @@ async def stripe_webhook(request: Request):
     return {"received": True}
 
 
+# ================= MARKETPLACE: DRIVER AUTH =================
+@api_router.post("/drivers/register")
+async def driver_register(data: DriverRegisterInput):
+    email = data.email.lower().strip()
+    if await db.drivers.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="An account with this email already exists.")
+    driver_id = f"DRV-{uuid.uuid4().hex[:8].upper()}"
+    doc = {
+        "id": driver_id, "name": data.name.strip(), "email": email, "phone": data.phone.strip(),
+        "password_hash": hash_password(data.password),
+        "vehicleType": data.vehicleType, "vehicleReg": data.vehicleReg, "vehicleMakeModel": data.vehicleMakeModel,
+        "businessName": data.businessName, "businessNumber": data.businessNumber, "rightToWork": data.rightToWork,
+        "status": "pending", "documents": [], "rating": 0, "reviewCount": 0, "createdAt": now_iso(),
+    }
+    await db.drivers.insert_one(doc)
+    return {"token": create_driver_token(driver_id, email), "driver": driver_public(doc)}
+
+
+@api_router.post("/drivers/login")
+async def driver_login(data: DriverLoginInput):
+    email = data.email.lower().strip()
+    driver = await db.drivers.find_one({"email": email})
+    if not driver or not verify_password(data.password, driver.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    return {"token": create_driver_token(driver["id"], email), "driver": driver_public(driver)}
+
+
+@api_router.get("/drivers/me")
+async def driver_me(driver: dict = Depends(get_current_driver)):
+    return driver_public(driver)
+
+
+# ================= UPLOADS =================
+async def _store_upload(file: UploadFile, owner_type: str, owner_id: str, doc_type: str) -> dict:
+    ext = file.filename.rsplit(".", 1)[-1].lower() if file.filename and "." in file.filename else ""
+    if ext not in ALLOWED_EXT:
+        raise HTTPException(status_code=400, detail="Unsupported file type. Use JPG, PNG, WEBP, HEIC or PDF.")
+    data = await file.read()
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=400, detail="File too large (max 15 MB).")
+    file_id = uuid.uuid4().hex
+    path = f"{APP_NAME}/{owner_type}/{owner_id}/{file_id}.{ext}"
+    ctype = file.content_type or content_type_for(file.filename)
+    result = put_object(path, data, ctype)
+    rec = {
+        "id": file_id, "storage_path": result["path"], "original_filename": file.filename,
+        "content_type": ctype, "size": result.get("size", len(data)),
+        "ownerType": owner_type, "ownerId": owner_id, "docType": doc_type,
+        "is_deleted": False, "created_at": now_iso(),
+    }
+    await db.files.insert_one(rec)
+    return rec
+
+
+@api_router.post("/uploads/driver-doc")
+async def upload_driver_doc(docType: str = Form(...), file: UploadFile = File(...),
+                            driver: dict = Depends(get_current_driver)):
+    rec = await _store_upload(file, "driver", driver["id"], docType)
+    await db.drivers.update_one(
+        {"id": driver["id"]},
+        {"$push": {"documents": {"type": docType, "fileId": rec["id"],
+                                 "originalFilename": rec["original_filename"], "uploadedAt": rec["created_at"]}}},
+    )
+    return {"fileId": rec["id"], "docType": docType}
+
+
+@api_router.post("/uploads/job-photo")
+async def upload_job_photo(file: UploadFile = File(...)):
+    ext = file.filename.rsplit(".", 1)[-1].lower() if file.filename and "." in file.filename else ""
+    if ext not in {"jpg", "jpeg", "png", "webp", "heic"}:
+        raise HTTPException(status_code=400, detail="Photos must be JPG, PNG, WEBP or HEIC.")
+    rec = await _store_upload(file, "job", "unassigned", "job-photo")
+    return {"fileId": rec["id"]}
+
+
+@api_router.get("/files/{file_id}")
+async def serve_file(file_id: str, authorization: Optional[str] = Header(None), token: Optional[str] = Query(None)):
+    rec = await db.files.find_one({"id": file_id, "is_deleted": False})
+    if not rec:
+        raise HTTPException(status_code=404, detail="File not found")
+    bearer = token or (authorization[7:] if authorization and authorization.startswith("Bearer ") else None)
+    role, viewer = await _resolve_viewer(bearer)
+    if rec["ownerType"] == "driver":
+        allowed = role == "staff" or (role == "driver" and viewer and viewer.get("id") == rec["ownerId"])
+    else:  # job photo — staff or any verified driver
+        allowed = role == "staff" or (role == "driver" and viewer and viewer.get("status") == "verified")
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Not authorized to view this file")
+    content, ctype = get_object(rec["storage_path"])
+    return Response(content=content, media_type=rec.get("content_type", ctype))
+
+
+# ================= JOBS =================
+def _job_public(j: dict) -> dict:
+    """Privacy-safe job for drivers: general areas only, NO contact / full address."""
+    return {
+        "id": j["id"], "jobType": j.get("jobType"), "pickupArea": j.get("pickupArea"),
+        "deliveryArea": j.get("deliveryArea"), "date": j.get("date"), "timePreference": j.get("timePreference"),
+        "itemDescription": j.get("itemDescription"), "accessNotes": j.get("accessNotes"),
+        "budget": j.get("budget"), "photos": j.get("photos", []), "status": j.get("status"),
+        "createdAt": j.get("createdAt"),
+    }
+
+
+@api_router.post("/jobs")
+async def create_job(data: JobPostInput):
+    job_id = f"JOB-{uuid.uuid4().hex[:8].upper()}"
+    doc = {"id": job_id, **data.dict(), "photos": data.photoFileIds, "status": "open", "createdAt": now_iso()}
+    doc.pop("photoFileIds", None)
+    await db.jobs.insert_one(doc)
+    if data.photoFileIds:
+        await db.files.update_many({"id": {"$in": data.photoFileIds}}, {"$set": {"ownerId": job_id}})
+    return {"ok": True, "id": job_id}
+
+
+@api_router.get("/jobs/available")
+async def available_jobs(driver: dict = Depends(get_current_driver)):
+    if driver.get("status") != "verified":
+        raise HTTPException(status_code=403, detail="Your account must be verified to view jobs.")
+    jobs = await db.jobs.find({"status": "open"}, {"_id": 0}).sort("createdAt", -1).to_list(500)
+    return [_job_public(j) for j in jobs]
+
+
+# ================= ADMIN (staff) =================
+@api_router.get("/admin/drivers")
+async def admin_list_drivers(_: dict = Depends(require_staff)):
+    return await db.drivers.find({}, {"password_hash": 0, "_id": 0}).sort("createdAt", -1).to_list(1000)
+
+
+@api_router.get("/admin/drivers/{driver_id}")
+async def admin_driver_detail(driver_id: str, _: dict = Depends(require_staff)):
+    d = await db.drivers.find_one({"id": driver_id}, {"password_hash": 0, "_id": 0})
+    if not d:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    return d
+
+
+@api_router.patch("/admin/drivers/{driver_id}/status")
+async def admin_set_driver_status(driver_id: str, data: DriverStatusInput, _: dict = Depends(require_staff)):
+    if data.status not in {"pending", "verified", "rejected", "suspended"}:
+        raise HTTPException(status_code=400, detail="Invalid status")
+    res = await db.drivers.update_one(
+        {"id": driver_id},
+        {"$set": {"status": data.status, "adminNote": data.note, "statusUpdatedAt": now_iso()}},
+    )
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    return {"ok": True, "status": data.status}
+
+
+@api_router.get("/admin/jobs")
+async def admin_list_jobs(_: dict = Depends(require_staff)):
+    return await db.jobs.find({}, {"_id": 0}).sort("createdAt", -1).to_list(1000)
+
+
 app.include_router(api_router)
 
 app.add_middleware(
@@ -564,6 +802,21 @@ app.add_middleware(
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+
+
+@app.on_event("startup")
+async def on_startup():
+    try:
+        init_storage()
+        logger.info("Object storage initialized")
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Storage init failed: {e}")
+    try:
+        await db.drivers.create_index("email", unique=True)
+        await db.files.create_index("id")
+        await db.jobs.create_index("status")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Index creation skipped: {e}")
 
 
 @app.on_event("shutdown")

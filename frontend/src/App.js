@@ -13,6 +13,10 @@ import LegalPage from "./pages/LegalPage";
 import BookPage from "./pages/BookPage";
 import StaffPage from "./pages/StaffPage";
 import ContactPage from "./pages/ContactPage";
+import JoinDriver from "./pages/JoinDriver";
+import DriverLogin from "./pages/DriverLogin";
+import DriverDashboard from "./pages/DriverDashboard";
+import PostJob from "./pages/PostJob";
 import NotFound from "./pages/NotFound";
 import { SERVICES } from "./content";
 
@@ -34,6 +38,10 @@ function App() {
           <Route path="/book" element={<BookPage />} />
           <Route path="/staff" element={<StaffPage />} />
           <Route path="/contact" element={<ContactPage />} />
+          <Route path="/post-job" element={<PostJob />} />
+          <Route path="/join-driver" element={<JoinDriver />} />
+          <Route path="/driver/login" element={<DriverLogin />} />
+          <Route path="/driver/dashboard" element={<DriverDashboard />} />
           <Route path="/legal/:slug" element={<LegalPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>

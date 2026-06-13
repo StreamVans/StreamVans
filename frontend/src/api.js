@@ -56,3 +56,31 @@ export const createBlock = (token, payload) =>
 
 export const deleteBlock = (token, id) =>
   http.delete(`/blocks/${id}`, authCfg(token)).then((r) => r.data);
+
+// ---- marketplace: drivers ----
+export const driverRegister = (payload) => http.post("/drivers/register", payload).then((r) => r.data);
+export const driverLogin = (email, password) => http.post("/drivers/login", { email, password }).then((r) => r.data);
+export const driverMe = (token) => http.get("/drivers/me", authCfg(token)).then((r) => r.data);
+export const uploadDriverDoc = (token, docType, file) => {
+  const fd = new FormData();
+  fd.append("docType", docType);
+  fd.append("file", file);
+  return http.post("/uploads/driver-doc", fd, authCfg(token)).then((r) => r.data);
+};
+export const fetchAvailableJobs = (token) => http.get("/jobs/available", authCfg(token)).then((r) => r.data);
+
+// ---- marketplace: jobs (public) ----
+export const uploadJobPhoto = (file) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return http.post("/uploads/job-photo", fd).then((r) => r.data);
+};
+export const postJob = (payload) => http.post("/jobs", payload).then((r) => r.data);
+
+// ---- marketplace: admin ----
+export const adminListDrivers = (token) => http.get("/admin/drivers", authCfg(token)).then((r) => r.data);
+export const adminSetDriverStatus = (token, id, status, note = "") =>
+  http.patch(`/admin/drivers/${id}/status`, { status, note }, authCfg(token)).then((r) => r.data);
+export const adminListJobs = (token) => http.get("/admin/jobs", authCfg(token)).then((r) => r.data);
+
+export const fileUrl = (fileId, token) => `${API}/files/${fileId}?token=${encodeURIComponent(token)}`;

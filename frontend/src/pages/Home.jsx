@@ -3,6 +3,7 @@ import useSeo from "../hooks/useSeo";
 import Hero from "../components/home/Hero";
 import ServicesOverview from "../components/home/ServicesOverview";
 import WhyChooseUs from "../components/home/WhyChooseUs";
+import MarketplaceCTA from "../components/home/MarketplaceCTA";
 import VideoAd from "../components/home/VideoAd";
 import FleetPreview from "../components/home/FleetPreview";
 import HowItWorks from "../components/home/HowItWorks";
@@ -24,6 +25,7 @@ export default function Home() {
       <Hero />
       <ServicesOverview />
       <WhyChooseUs />
+      <MarketplaceCTA />
       <VideoAd />
       <FleetPreview />
       <HowItWorks />

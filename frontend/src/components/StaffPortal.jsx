@@ -1,7 +1,7 @@
 /* eslint-disable */
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { LogOut, LayoutDashboard, ShieldAlert, Loader2 } from "lucide-react";
+import { LogOut, LayoutDashboard, ShieldAlert, Loader2, Truck, FileText } from "lucide-react";
 import { RESOURCES, TIME_SLOTS } from "../mock";
 import { staffLogin, listBookings, updateBookingStatus, listBlocks, createBlock, deleteBlock, resendConfirmation } from "../api";
 import StaffLogin from "./staff/StaffLogin";
@@ -9,6 +9,8 @@ import StatsCards from "./staff/StatsCards";
 import TodaysBookings from "./staff/TodaysBookings";
 import BlockManager from "./staff/BlockManager";
 import BookingsTable from "./staff/BookingsTable";
+import DriversAdmin from "./staff/DriversAdmin";
+import JobsAdmin from "./staff/JobsAdmin";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -20,6 +22,7 @@ export default function StaffPortal() {
   const [blocks, setBlocks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [resendingId, setResendingId] = useState(null);
+  const [tab, setTab] = useState("bookings");
 
   const refresh = useCallback(async (tk) => {
     setLoading(true);
@@ -110,7 +113,7 @@ export default function StaffPortal() {
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-2 text-navy">
                 <LayoutDashboard className="h-5 w-5 text-bright" />
-                <h3 className="font-heading font-bold text-xl">Bookings &amp; Vehicle Blocks</h3>
+                <h3 className="font-heading font-bold text-xl">Owner Dashboard</h3>
                 {loading && <Loader2 className="h-4 w-4 animate-spin text-bright" />}
               </div>
               <button onClick={() => setToken(null)} data-testid="staff-logout" className="inline-flex items-center gap-2 border border-slate-200 text-ink font-semibold px-4 py-2.5 rounded-lg hover:bg-slate-50 transition-colors">
@@ -118,13 +121,32 @@ export default function StaffPortal() {
               </button>
             </div>
 
-            <StatsCards bookings={bookings} blocks={blocks} />
-            <TodaysBookings today={today} todays={todays} resend={resend} resendingId={resendingId} />
-            <BlockManager block={block} setBlock={setBlock} addBlock={addBlock} blocks={blocks} removeBlock={removeBlock} />
-            <BookingsTable bookings={bookings} changeStatus={changeStatus} />
+            <div className="flex flex-wrap gap-1 border-b border-slate-100">
+              {[
+                { id: "bookings", label: "Bookings & Blocks", icon: LayoutDashboard },
+                { id: "drivers", label: "Driver Verification", icon: Truck },
+                { id: "jobs", label: "Job Posts", icon: FileText },
+              ].map((t) => (
+                <button key={t.id} onClick={() => setTab(t.id)} data-testid={`staff-tab-${t.id}`}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${tab === t.id ? "border-brand text-brand" : "border-transparent text-ink/50 hover:text-ink"}`}>
+                  <t.icon className="h-4 w-4" /> {t.label}
+                </button>
+              ))}
+            </div>
+
+            {tab === "bookings" && (
+              <div className="space-y-7">
+                <StatsCards bookings={bookings} blocks={blocks} />
+                <TodaysBookings today={today} todays={todays} resend={resend} resendingId={resendingId} />
+                <BlockManager block={block} setBlock={setBlock} addBlock={addBlock} blocks={blocks} removeBlock={removeBlock} />
+                <BookingsTable bookings={bookings} changeStatus={changeStatus} />
+              </div>
+            )}
+            {tab === "drivers" && <DriversAdmin token={token} />}
+            {tab === "jobs" && <JobsAdmin token={token} />}
 
             <p className="flex items-center gap-2 text-xs text-ink/50">
-              <ShieldAlert className="h-4 w-4" /> Bookings &amp; blocks are stored securely in the database and synced across devices.
+              <ShieldAlert className="h-4 w-4" /> All data is stored securely in the database and synced across devices.
             </p>
           </div>
         )}

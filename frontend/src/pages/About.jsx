@@ -3,6 +3,7 @@ import { Target, Eye, ShieldCheck, ArrowRight, Check } from "lucide-react";
 import useReveal from "../hooks/useReveal";
 import useSeo from "../hooks/useSeo";
 import MeetDirector from "../components/home/MeetDirector";
+import VideoAd from "../components/home/VideoAd";
 import { IMAGES, TRUST_BADGES, BUSINESS_INFO } from "../content";
 
 export default function About() {
@@ -30,6 +31,7 @@ export default function About() {
         </div>
       </section>
       <MeetDirector />
+      <VideoAd />
       <section className="section-soft py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 reveal">
