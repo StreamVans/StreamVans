@@ -94,7 +94,7 @@ export default function PostJob() {
             <span className="text-sm font-medium text-ink">Photos of items <span className="text-ink/40">(up to 6)</span></span>
             <div className="mt-2 flex flex-wrap gap-3">
               {photos.map((p, i) => (
-                <div key={i} className="relative h-20 w-20 rounded-lg overflow-hidden border border-slate-200" data-testid={`job-photo-${i}`}>
+                <div key={`${p.name}-${p.size}-${p.lastModified}`} className="relative h-20 w-20 rounded-lg overflow-hidden border border-slate-200" data-testid={`job-photo-${i}`}>
                   <img src={URL.createObjectURL(p)} alt="" className="h-full w-full object-cover" />
                   <button type="button" onClick={() => removePhoto(i)} className="absolute top-0.5 right-0.5 bg-black/60 rounded-full p-0.5"><X className="h-3 w-3 text-white" /></button>
                 </div>
