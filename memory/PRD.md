@@ -18,6 +18,27 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-13 (fork) — Marketplace redesign (homepage, nav, About, Revenue Model page, SEO)
+- **Homepage rebuilt** as a transport-marketplace experience: new Hero (3 colored CTAs — Get Instant
+  Quote=green, Post a Job=blue, Become a Driver=orange + bento image collage), TrustBar (6 trust
+  points), ServicesOverview (8 icon cards), HowItWorks (dual customer/driver columns),
+  JobMarketplaceSection (quick post-a-job form that pre-fills /post-job via router state),
+  DriverNetwork (dark block + benefits), WhyChooseUs (StreamVans vs Traditional comparison table),
+  Testimonials (written only), BusinessCTA (6 business solutions), FutureOfTransport closing section.
+  Kept VideoAd + ServiceAreasSection.
+- **Nav restructured** (Header): dropdowns Services / Marketplace / Drivers / Business / About +
+  Post a Job & Get Instant Quote CTAs. Fleet & Areas moved out of top nav into the Footer quick links.
+- **New page:** `/revenue-model` (RevenueModelPage) — For Customers / For Drivers / StreamVans Revenue
+  (5% commission, premium listings, business accounts, driver subscriptions).
+- **About:** added marketplace vision statement + `#founder` anchor (kept existing founder Dr. Leonard
+  M. Livingstone, written testimonials only — per user choice).
+- **SEO:** homepage title/description retargeted to "UK Transport & Logistics Marketplace".
+- **Content:** new data in content.js (MARKETPLACE_SERVICES, TRUST_BAR, HOW_CUSTOMER/HOW_DRIVER,
+  COMPARISON, DRIVER_BENEFITS, BUSINESS_SOLUTIONS, REVENUE_MODEL, MARKETPLACE_IMAGES).
+- Design blueprint at /app/design_guidelines.json. Testing agent iteration_7: frontend 55/55 (100%).
+- NOTE: Customer Dashboard, Live GPS Tracking, Admin disputes/reporting are deferred to the next phase
+  (per user choice). App is now DEPLOYED to production (streamvans.com) — changes need a redeploy.
+
 ### 2026-06-13 (fork) — Phase 2 polish: cancel/refund, withdraw bid, bid expiry
 - **Customer cancel job** (`POST /api/jobs/{id}/cancel?token=`): open → cancelled (all bids declined);
   paid pre-completion → cancelled + `refundStatus="due"`, `payoutStatus="cancelled"` (driver NOT paid,
