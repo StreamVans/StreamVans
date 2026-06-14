@@ -3,11 +3,28 @@ import { useParams, useSearchParams, Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Loader2, MapPin, Calendar, PoundSterling, ShieldCheck, Star, Truck, Phone, Mail,
-  CheckCircle2, Package, Clock, BadgeCheck, XCircle, Ban,
+  CheckCircle2, Package, Clock, BadgeCheck, XCircle, Ban, AlertTriangle, Navigation,
 } from "lucide-react";
 import useSeo from "../hooks/useSeo";
-import { manageJob, acceptBid, confirmJobComplete, reviewJob, getCheckoutStatus, cancelJob } from "../api";
+import { manageJob, acceptBid, confirmJobComplete, reviewJob, getCheckoutStatus, cancelJob, raiseDispute } from "../api";
 import { BADGE_STYLES, JOB_STATUS } from "../marketplace";
+
+const FeaturedTag = () => (
+  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700"><Star className="h-2.5 w-2.5" /> Featured</span>
+);
+
+function LiveMap({ loc }) {
+  const d = 0.01;
+  const bbox = `${loc.lng - d}%2C${loc.lat - d}%2C${loc.lng + d}%2C${loc.lat + d}`;
+  const src = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${loc.lat}%2C${loc.lng}`;
+  return (
+    <div className="bg-white rounded-2xl border border-slate-100 shadow-card p-6" data-testid="live-map">
+      <h2 className="font-heading font-bold text-lg text-navy mb-3 flex items-center gap-2"><Navigation className="h-5 w-5 text-emerald-600" /> Live driver location</h2>
+      <iframe title="Driver live location" src={src} className="w-full h-64 rounded-lg border border-slate-200" loading="lazy" />
+      <p className="mt-2 text-xs text-ink/50">Last updated {(loc.at || "").slice(11, 16)} · location shared by your driver</p>
+    </div>
+  );
+}
 
 const Stars = ({ value, onChange, size = "h-7 w-7" }) => (
   <div className="flex gap-1" data-testid="star-rating">
@@ -38,6 +55,9 @@ export default function JobManage() {
   const [reviewText, setReviewText] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [disputeOpen, setDisputeOpen] = useState(false);
+  const [disputeText, setDisputeText] = useState("");
+  const [disputing, setDisputing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -120,6 +140,18 @@ export default function JobManage() {
     finally { setCancelling(false); }
   };
 
+  const submitDispute = async () => {
+    if (!disputeText.trim()) { toast.error("Please describe the problem."); return; }
+    setDisputing(true);
+    try {
+      await raiseDispute(id, token, disputeText.trim());
+      toast.success("Your report has been sent to StreamVans support.");
+      setDisputeOpen(false); setDisputeText("");
+      load();
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not submit your report."); }
+    finally { setDisputing(false); }
+  };
+
   if (loading || verifying) {
     return (
       <div className="pt-32 pb-24 text-center" data-testid="job-manage-loading">
@@ -199,6 +231,7 @@ export default function JobManage() {
               <div>
                 <div className="flex items-center gap-2 font-semibold text-navy">{job.driver.name}
                   <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${BADGE_STYLES[job.driver.badge]}`}><BadgeCheck className="h-3 w-3 inline -mt-0.5" /> {job.driver.badge}</span>
+                  {job.driver.featured && <FeaturedTag />}
                 </div>
                 <div className="text-sm text-ink/60 flex items-center gap-2">
                   <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" /> {job.driver.rating || "New"} ({job.driver.reviewCount})</span>
@@ -210,6 +243,35 @@ export default function JobManage() {
               <a href={`tel:${job.driver.phone}`} className="flex items-center gap-2 bg-sky/60 rounded-lg px-4 py-3 text-navy font-semibold" data-testid="driver-phone"><Phone className="h-4 w-4 text-brand" /> {job.driver.phone}</a>
               <a href={`mailto:${job.driver.email}`} className="flex items-center gap-2 bg-sky/60 rounded-lg px-4 py-3 text-navy font-semibold" data-testid="driver-email"><Mail className="h-4 w-4 text-brand" /> {job.driver.email}</a>
             </div>
+          </div>
+        )}
+
+        {/* Live driver location */}
+        {isPaid && job.driverLocation && <LiveMap loc={job.driverLocation} />}
+
+        {/* Dispute status / report a problem */}
+        {job.dispute && (
+          <div className={`rounded-2xl border p-5 ${job.dispute.status === "open" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`} data-testid="dispute-banner">
+            <div className="flex items-center gap-2 font-semibold text-sm">
+              {job.dispute.status === "open" ? <><AlertTriangle className="h-4 w-4 text-amber-600" /> <span className="text-amber-800">Issue reported — StreamVans support is reviewing it.</span></> : <><CheckCircle2 className="h-4 w-4 text-emerald-600" /> <span className="text-emerald-800">Your reported issue has been resolved.</span></>}
+            </div>
+            {job.dispute.resolution && <p className="mt-2 text-xs text-emerald-800">Resolution: {job.dispute.resolution}</p>}
+          </div>
+        )}
+        {isPaid && job.status !== "completed" && (!job.dispute || job.dispute.status === "resolved") && (
+          <div data-testid="report-problem">
+            {disputeOpen ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                <h3 className="font-semibold text-navy text-sm">Report a problem with this job</h3>
+                <textarea rows={3} value={disputeText} onChange={(e) => setDisputeText(e.target.value)} data-testid="dispute-text" className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:ring-2 focus:ring-brand/30 outline-none" placeholder="Tell us what went wrong…" />
+                <div className="mt-2 flex gap-2">
+                  <button onClick={submitDispute} disabled={disputing} data-testid="dispute-submit" className="inline-flex items-center gap-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors">{disputing ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlertTriangle className="h-4 w-4" />} Submit report</button>
+                  <button onClick={() => setDisputeOpen(false)} className="text-sm font-semibold text-ink/60 px-3">Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => setDisputeOpen(true)} data-testid="report-problem-btn" className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-700 hover:text-amber-800 transition-colors"><AlertTriangle className="h-4 w-4" /> Report a problem</button>
+            )}
           </div>
         )}
 
@@ -264,6 +326,7 @@ export default function JobManage() {
                         <div>
                           <div className="flex items-center gap-2 font-semibold text-navy">{b.driver.name}
                             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${BADGE_STYLES[b.driver.badge]}`}>{b.driver.badge}</span>
+                            {b.driver.featured && <FeaturedTag />}
                           </div>
                           <div className="text-sm text-ink/60 flex items-center gap-2">
                             <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" /> {b.driver.rating || "New"} ({b.driver.reviewCount})</span>

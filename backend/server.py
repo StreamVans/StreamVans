@@ -30,6 +30,7 @@ from emailer import (
     send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification,
     send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,
     send_job_status_update, send_payout_due_admin, send_job_cancelled_driver,
+    send_customer_access_link, send_dispute_admin,
 )
 from fastapi.responses import Response
 from auth import hash_password, verify_password, create_driver_token, decode_driver_token
@@ -214,10 +215,52 @@ class ReviewInput(BaseModel):
     review: str = ""
 
 
+class LocationInput(BaseModel):
+    lat: float
+    lng: float
+
+
+class DisputeInput(BaseModel):
+    token: str = ""
+    reason: str
+
+
+class DriverDisputeInput(BaseModel):
+    reason: str
+
+
+class DisputeResolveInput(BaseModel):
+    resolution: str
+
+
+class FeaturedInput(BaseModel):
+    featured: bool
+
+
+class CustomerAccessInput(BaseModel):
+    email: EmailStr
+    origin_url: str = ""
+
+
 # ---------------- Auth helpers ----------------
 def create_token(email: str) -> str:
     payload = {"sub": email, "role": "staff", "exp": datetime.now(timezone.utc) + timedelta(hours=12)}
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+
+def create_customer_token(email: str) -> str:
+    payload = {"sub": email, "role": "customer", "exp": datetime.now(timezone.utc) + timedelta(days=30)}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+
+def decode_customer_email(token: str) -> str:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Your access link is invalid or has expired.")
+    if payload.get("role") != "customer":
+        raise HTTPException(status_code=403, detail="Invalid access token.")
+    return payload["sub"]
 
 
 def require_staff(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)):
@@ -292,6 +335,7 @@ def driver_public(d: dict) -> dict:
     d["rating"] = round(float(d.get("rating", 0) or 0), 1)
     d["reviewCount"] = int(d.get("reviewCount", 0))
     d["totalEarnings"] = round(float(d.get("totalEarnings", 0) or 0), 2)
+    d["featured"] = bool(d.get("featured", False))
     return d
 
 
@@ -303,6 +347,7 @@ def driver_card(d: dict) -> dict:
         "vehicleMakeModel": d.get("vehicleMakeModel"), "businessName": d.get("businessName"),
         "rating": round(float(d.get("rating", 0) or 0), 1), "reviewCount": int(d.get("reviewCount", 0)),
         "completedJobs": completed, "badge": driver_badge(completed),
+        "featured": bool(d.get("featured", False)),
     }
 
 
@@ -875,6 +920,8 @@ async def _bids_for_job(job_id: str) -> List[dict]:
     for b in bids:
         d = await db.drivers.find_one({"id": b.get("driverId")})
         out.append(_bid_public(b, d))
+    # Featured (premium) drivers surface first, then by lowest price.
+    out.sort(key=lambda x: (not x["driver"].get("featured", False), x["amount"]))
     return out
 
 
@@ -900,10 +947,13 @@ def _job_customer_view(job: dict, bids: List[dict], assigned: Optional[dict]) ->
         "acceptedAmount": job.get("acceptedAmount"), "reviewed": bool(job.get("reviewed")),
         "rating": job.get("rating"), "expired": _is_expired(job),
         "refundStatus": job.get("refundStatus"),
+        "dispute": job.get("dispute"),
     }
     # Driver contact is unlocked for the customer only after the escrow deposit is paid.
     if paid and assigned:
         view["driver"] = {**driver_card(assigned), "phone": assigned.get("phone"), "email": assigned.get("email")}
+        if job.get("status") in ("en_route", "loading", "delivered") and job.get("driverLocation"):
+            view["driverLocation"] = job["driverLocation"]
     return view
 
 
@@ -1140,6 +1190,97 @@ async def review_job(job_id: str, data: ReviewInput):
     return {"ok": True}
 
 
+# ---------------- Live location (driver -> customer) ----------------
+@api_router.post("/jobs/{job_id}/location")
+async def update_location(job_id: str, data: LocationInput, driver: dict = Depends(get_current_driver)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("assignedDriverId") != driver["id"]:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") not in ("accepted", "en_route", "loading", "delivered"):
+        raise HTTPException(status_code=400, detail="Location sharing is only available for active jobs.")
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"driverLocation": {"lat": data.lat, "lng": data.lng, "at": now_iso()}}},
+    )
+    return {"ok": True}
+
+
+# ---------------- Disputes ----------------
+async def _open_dispute(job: dict, by: str, reason: str) -> None:
+    await db.jobs.update_one(
+        {"id": job["id"]},
+        {"$set": {"dispute": {"by": by, "reason": reason, "status": "open", "createdAt": now_iso()}}},
+    )
+    try:
+        send_dispute_admin(clean(job), by, reason)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("dispute email skipped: %s", e)
+
+
+@api_router.post("/jobs/{job_id}/dispute")
+async def raise_dispute(job_id: str, data: DisputeInput):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != data.token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("paymentStatus") != "paid":
+        raise HTTPException(status_code=400, detail="You can only raise a dispute on a booked job.")
+    if (job.get("dispute") or {}).get("status") == "open":
+        raise HTTPException(status_code=400, detail="A dispute is already open for this job.")
+    await _open_dispute(job, "customer", data.reason)
+    return {"ok": True}
+
+
+@api_router.post("/jobs/{job_id}/driver-dispute")
+async def raise_driver_dispute(job_id: str, data: DriverDisputeInput, driver: dict = Depends(get_current_driver)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("assignedDriverId") != driver["id"]:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if (job.get("dispute") or {}).get("status") == "open":
+        raise HTTPException(status_code=400, detail="A dispute is already open for this job.")
+    await _open_dispute(job, "driver", data.reason)
+    return {"ok": True}
+
+
+# ---------------- Customer dashboard (magic link) ----------------
+@api_router.post("/customer/request-access")
+async def customer_request_access(data: CustomerAccessInput, background_tasks: BackgroundTasks):
+    email = data.email.lower().strip()
+    has_jobs = await db.jobs.count_documents({"customerEmail": email})
+    has_bookings = await db.bookings.count_documents({"email": email})
+    # Always respond ok so we don't reveal whether an email is on file.
+    if has_jobs or has_bookings:
+        origin = (data.origin_url or PUBLIC_BASE_URL).rstrip("/")
+        link = f"{origin}/my-jobs?token={create_customer_token(email)}"
+        background_tasks.add_task(send_customer_access_link, email, link)
+    return {"ok": True}
+
+
+@api_router.get("/customer/dashboard")
+async def customer_dashboard(token: str = Query(...)):
+    email = decode_customer_email(token)
+    jobs = await db.jobs.find(
+        {"customerEmail": email}, {"_id": 0, "siteOrigin": 0}
+    ).sort("createdAt", -1).to_list(500)
+    job_list = [{
+        "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
+        "paymentStatus": j.get("paymentStatus"), "pickupArea": j.get("pickupArea"),
+        "deliveryArea": j.get("deliveryArea"), "date": j.get("date"),
+        "acceptedAmount": j.get("acceptedAmount"), "createdAt": j.get("createdAt"),
+        "token": j.get("customerToken"), "kind": "job",
+    } for j in jobs]
+    bookings = await db.bookings.find({"email": email}, {"_id": 0}).sort("createdAt", -1).to_list(500)
+    booking_list = [{
+        "id": b["id"], "category": b.get("category"), "package": b.get("package"),
+        "status": b.get("status"), "paymentStatus": b.get("paymentStatus"),
+        "date": b.get("date") or b.get("bookingDate"), "slot": b.get("slot") or b.get("timeSlot"),
+        "pickup": b.get("pickup"), "dropoff": b.get("dropoff"),
+        "total": b.get("total"), "subtotal": b.get("subtotal"), "vat": b.get("vat"),
+        "createdAt": b.get("createdAt"), "customerName": b.get("customerName"), "kind": "booking",
+    } for b in bookings]
+    return {"email": email, "jobs": job_list, "bookings": booking_list}
+
+
+
 @api_router.post("/jobs/{job_id}/cancel")
 async def cancel_job(job_id: str, token: str = Query(...)):
     job = await db.jobs.find_one({"id": job_id})
@@ -1301,6 +1442,80 @@ async def admin_mark_refund(job_id: str, _: dict = Depends(require_staff)):
         {"id": job_id}, {"$set": {"refundStatus": "refunded", "refundedAt": now_iso()}}
     )
     return {"ok": True, "refundStatus": "refunded"}
+
+
+
+@api_router.get("/admin/disputes")
+async def admin_disputes(_: dict = Depends(require_staff)):
+    jobs = await db.jobs.find(
+        {"dispute": {"$exists": True}}, {"_id": 0}
+    ).sort("createdAt", -1).to_list(1000)
+    out = []
+    for j in jobs:
+        d = await db.drivers.find_one({"id": j.get("assignedDriverId")})
+        out.append({
+            "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
+            "acceptedAmount": j.get("acceptedAmount"), "dispute": j.get("dispute"),
+            "customerName": j.get("customerName"), "customerEmail": j.get("customerEmail"),
+            "customerPhone": j.get("customerPhone"),
+            "driver": driver_card(d) if d else None,
+            "driverPhone": d.get("phone") if d else None,
+        })
+    return out
+
+
+@api_router.patch("/admin/jobs/{job_id}/dispute")
+async def admin_resolve_dispute(job_id: str, data: DisputeResolveInput, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or not job.get("dispute"):
+        raise HTTPException(status_code=404, detail="No dispute on this job.")
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"dispute.status": "resolved", "dispute.resolution": data.resolution,
+                  "dispute.resolvedAt": now_iso()}},
+    )
+    return {"ok": True, "status": "resolved"}
+
+
+@api_router.patch("/admin/drivers/{driver_id}/featured")
+async def admin_set_featured(driver_id: str, data: FeaturedInput, _: dict = Depends(require_staff)):
+    res = await db.drivers.update_one({"id": driver_id}, {"$set": {"featured": data.featured}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    return {"ok": True, "featured": data.featured}
+
+
+@api_router.get("/admin/reporting")
+async def admin_reporting(_: dict = Depends(require_staff)):
+    jobs = await db.jobs.find({}, {"_id": 0}).to_list(5000)
+    paid = [j for j in jobs if j.get("paymentStatus") == "paid"]
+    completed = [j for j in jobs if j.get("status") == "completed"]
+    gmv = sum(float(j.get("acceptedAmount") or 0) for j in paid)
+    commission = sum(float(j.get("commission") or 0) for j in paid)
+    driver_earnings = sum(float(j.get("driverEarnings") or 0) for j in paid)
+    payouts_due = sum(float(j.get("driverEarnings") or 0) for j in jobs if j.get("payoutStatus") == "due")
+    refunds_due = sum(float(j.get("acceptedAmount") or 0) for j in jobs if j.get("refundStatus") == "due")
+    open_disputes = len([j for j in jobs if (j.get("dispute") or {}).get("status") == "open"])
+    drivers = await db.drivers.find({}, {"_id": 0, "status": 1, "featured": 1}).to_list(2000)
+    bookings_count = await db.bookings.count_documents({})
+    return {
+        "totalJobs": len(jobs),
+        "openJobs": len([j for j in jobs if j.get("status") == "open"]),
+        "activeJobs": len([j for j in jobs if j.get("status") in ("accepted", "en_route", "loading", "delivered")]),
+        "completedJobs": len(completed),
+        "cancelledJobs": len([j for j in jobs if j.get("status") == "cancelled"]),
+        "gmv": round(gmv, 2),
+        "commission": round(commission, 2),
+        "driverEarnings": round(driver_earnings, 2),
+        "payoutsDue": round(payouts_due, 2),
+        "refundsDue": round(refunds_due, 2),
+        "openDisputes": open_disputes,
+        "totalDrivers": len(drivers),
+        "verifiedDrivers": len([d for d in drivers if d.get("status") == "verified"]),
+        "pendingDrivers": len([d for d in drivers if d.get("status") == "pending"]),
+        "featuredDrivers": len([d for d in drivers if d.get("featured")]),
+        "totalBookings": bookings_count,
+    }
 
 
 app.include_router(api_router)

@@ -23,6 +23,7 @@ const NAV = [
       { label: "Post a Job", to: "/post-job" },
       { label: "Browse Jobs", to: "/driver/dashboard" },
       { label: "Get Quotes", to: "/quote" },
+      { label: "Track My Jobs", to: "/my-jobs" },
     ],
   },
   {

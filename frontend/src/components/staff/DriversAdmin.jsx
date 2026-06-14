@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Loader2, ShieldCheck, FileText, Phone, Mail, Car, ExternalLink, CheckCircle2, XCircle, Ban, Clock } from "lucide-react";
-import { adminListDrivers, adminSetDriverStatus, fileUrl } from "../../api";
+import { Loader2, ShieldCheck, FileText, Phone, Mail, Car, ExternalLink, CheckCircle2, XCircle, Ban, Clock, Star } from "lucide-react";
+import { adminListDrivers, adminSetDriverStatus, adminSetFeatured, fileUrl } from "../../api";
 
 const STATUS_BADGE = {
   pending: "bg-amber-50 text-amber-700",
@@ -38,6 +38,14 @@ export default function DriversAdmin({ token }) {
     } catch { toast.error("Could not update driver."); }
   };
 
+  const toggleFeatured = async (id, featured) => {
+    try {
+      await adminSetFeatured(token, id, featured);
+      setDrivers((p) => p.map((d) => (d.id === id ? { ...d, featured } : d)));
+      toast.success(featured ? "Driver marked as Featured ⭐" : "Featured removed");
+    } catch { toast.error("Could not update featured status."); }
+  };
+
   if (loading) return <div className="py-10 text-center"><Loader2 className="h-6 w-6 animate-spin text-bright mx-auto" /></div>;
   if (drivers.length === 0) return <div className="py-10 text-center text-ink/50" data-testid="drivers-empty">No driver applications yet.</div>;
 
@@ -50,6 +58,7 @@ export default function DriversAdmin({ token }) {
               <div className="flex items-center gap-2">
                 <h4 className="font-heading font-bold text-navy">{d.name}</h4>
                 <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_BADGE[d.status] || ""}`} data-testid={`driver-status-${d.id}`}>{d.status}</span>
+                {d.featured && <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700" data-testid={`driver-featured-${d.id}`}><Star className="h-3 w-3" /> Featured</span>}
               </div>
               <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink/70">
                 <span className="inline-flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" />{d.email}</span>
@@ -65,6 +74,10 @@ export default function DriversAdmin({ token }) {
                   <a.icon className="h-3.5 w-3.5" /> {a.label}
                 </button>
               ))}
+              <button onClick={() => toggleFeatured(d.id, !d.featured)} data-testid={`driver-featured-toggle-${d.id}`}
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg transition-colors ${d.featured ? "bg-indigo-600 text-white hover:bg-indigo-700" : "border border-indigo-200 text-indigo-600 hover:bg-indigo-50"}`}>
+                <Star className="h-3.5 w-3.5" /> {d.featured ? "Unfeature" : "Feature"}
+              </button>
             </div>
           </div>
           <div className="mt-4 border-t border-slate-50 pt-3">

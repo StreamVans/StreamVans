@@ -12,6 +12,8 @@ import BookingsTable from "./staff/BookingsTable";
 import DriversAdmin from "./staff/DriversAdmin";
 import JobsAdmin from "./staff/JobsAdmin";
 import PayoutsAdmin from "./staff/PayoutsAdmin";
+import ReportingAdmin from "./staff/ReportingAdmin";
+import DisputesAdmin from "./staff/DisputesAdmin";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -124,10 +126,12 @@ export default function StaffPortal() {
 
             <div className="flex flex-wrap gap-1 border-b border-slate-100">
               {[
+                { id: "overview", label: "Overview", icon: LayoutDashboard },
                 { id: "bookings", label: "Bookings & Blocks", icon: LayoutDashboard },
                 { id: "drivers", label: "Driver Verification", icon: Truck },
                 { id: "jobs", label: "Job Posts", icon: FileText },
                 { id: "payouts", label: "Escrow & Payouts", icon: PoundSterling },
+                { id: "disputes", label: "Disputes", icon: ShieldAlert },
               ].map((t) => (
                 <button key={t.id} onClick={() => setTab(t.id)} data-testid={`staff-tab-${t.id}`}
                   className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${tab === t.id ? "border-brand text-brand" : "border-transparent text-ink/50 hover:text-ink"}`}>
@@ -136,6 +140,7 @@ export default function StaffPortal() {
               ))}
             </div>
 
+            {tab === "overview" && <ReportingAdmin token={token} />}
             {tab === "bookings" && (
               <div className="space-y-7">
                 <StatsCards bookings={bookings} blocks={blocks} />
@@ -147,6 +152,7 @@ export default function StaffPortal() {
             {tab === "drivers" && <DriversAdmin token={token} />}
             {tab === "jobs" && <JobsAdmin token={token} />}
             {tab === "payouts" && <PayoutsAdmin token={token} />}
+            {tab === "disputes" && <DisputesAdmin token={token} />}
 
             <p className="flex items-center gap-2 text-xs text-ink/50">
               <ShieldAlert className="h-4 w-4" /> All data is stored securely in the database and synced across devices.

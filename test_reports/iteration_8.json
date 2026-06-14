@@ -1,0 +1,28 @@
+{
+  "summary": "Round-3 verification of StreamVans marketplace additions: Customer Dashboard (magic-link + tokenised /my-jobs), Live GPS (driver share + customer OSM iframe), Disputes (customer raise + admin list/resolve), Featured driver toggle + bid badge, Admin Reporting metrics, SEO (sitemap/robots/JSON-LD), homepage Hero (headline above collage) and Sticky Mobile CTA visibility rules. All 16 backend tests in tests/test_marketplace_round3.py passed (100%). Full Playwright UI coverage of all listed data-testids passed across desktop + mobile (390px) viewports.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_marketplace_round3.py",
+    "/app/test_reports/pytest/round3.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is now 1552 lines — approaching the 700-line guideline ceiling. Recommend splitting into routers (auth, jobs, drivers, admin, disputes, customer, seo) and a services/ layer for the email + finalize_job_payment logic.",
+    "FastAPI on_event(startup/shutdown) is deprecated (warnings on every test run) — migrate to a lifespan handler.",
+    "CORS uses allow_origins=['*'] together with allow_credentials=True. Browsers will refuse credentialed requests with wildcard origins; switch to an explicit env-driven origin list.",
+    "create_customer_token issues a 30-day JWT that contains the email and never rotates. Consider shortening lifetime (24-72h) and/or hashing/storing a revocation list so a leaked dashboard link can be invalidated.",
+    "POST /api/customer/request-access does not rate-limit — could be abused to flood the inbox of a known customer email. Add per-IP/email throttling.",
+    "POST /api/jobs/{id}/dispute trusts the customer token but does not enforce a window (e.g. only while paid & not yet completed for >30 days). Worth adding to prevent infinite dispute opens after a job is finalized."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_marketplace_round3.py"
+  ],
+  "success_rate": {"backend": "100% (16/16)", "frontend": "100% (all required testids verified)"},
+  "test_credentials": "Driver driver1@test.com / Test1234 ; Staff staff@streamvans.com / StreamVans2026! ; Customer tokens minted via server.create_customer_token(email) — see test_marketplace_round3.py",
+  "seed_data_creation": "Created 1 PAID + en_route + dispute-opened job (deleted in cleanup). Featured flag on driver1 toggled on/off during the test and reset to false at the end. All test customer emails (uitest+*, r3+*) purged from db.jobs.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Round-3 surface: customer dashboard at /my-jobs (testids access-form/email/submit/sent, customer-dashboard, dashboard-jobs, dash-track-<id>, dash-invoice-<id>, invoice-modal, my-jobs-error). JobManage exposes live-map (OSM iframe) when driverLocation set and status in en_route/loading/delivered, plus report-problem-btn/dispute-text/dispute-submit/dispute-banner. Staff portal has staff-tab-overview (ReportingAdmin metric-* cards) and staff-tab-disputes (DisputesAdmin dispute-note-<id>+resolve-dispute-<id> / disputes-empty). Driver featured toggle in Driver Verification tab: driver-featured-toggle-<id> + driver-featured-<id> badge. Sticky mobile CTA: data-testid sticky-mobile-cta with children sticky-post-job/sticky-get-quote; rendered only on lg:hidden + only on certain public routes (not /post-job, /quote, /job/*, /driver*, /staff). To bring a job to paid+en_route+driverLocation: post a job, bid as driver1, accept-bid, simulate finalize via server._finalize_job_payment(txn), PATCH driver-status to en_route, POST /jobs/<id>/location.",
+  "rca of the issue": "No bugs detected. All required Round-3 endpoints respond with correct status codes + data, and every listed data-testid renders/behaves as specified."
+}

@@ -477,3 +477,29 @@ def send_job_cancelled_driver(driver: Dict[str, Any], job: Dict[str, Any]) -> bo
                       rows, "", badge)
     return _send(driver.get("email"), f"StreamVans job {job.get('id')} cancelled", html)
 
+
+
+def send_customer_access_link(email: str, link: str) -> bool:
+    rows = _mkt_row("Account", email)
+    html = _mkt_shell("Your StreamVans dashboard link",
+                      "Use the secure button below to view all your jobs and bookings, track active moves and "
+                      "download invoices. This link is private to you — please don't share it.",
+                      rows, _mkt_button(link, "Open my dashboard"))
+    return _send(email, "Your StreamVans dashboard access link", html)
+
+
+def send_dispute_admin(job: Dict[str, Any], by: str, reason: str) -> bool:
+    badge = ("<span style='display:inline-block;background:#fee2e2;color:#991b1b;font-size:12px;"
+             "font-weight:700;padding:6px 12px;border-radius:999px'>Dispute raised</span>")
+    rows = "".join([
+        _mkt_row("Job Ref", job.get("id")),
+        _mkt_row("Raised by", by.title()),
+        _mkt_row("Customer", job.get("customerName")),
+        _mkt_row("Amount", _gbp(job.get("acceptedAmount"))),
+        _mkt_row("Reason", reason),
+    ])
+    html = _mkt_shell("A dispute has been raised",
+                      "A customer or driver has raised a dispute on a booked job. Review it in the staff portal and resolve.",
+                      rows, "", badge)
+    return _send(_cfg("ADMIN_EMAIL", "info@streamvans.com"), f"[StreamVans Admin] Dispute — {job.get('id')}", html)
+

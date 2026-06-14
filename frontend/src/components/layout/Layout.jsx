@@ -4,6 +4,7 @@ import Footer from "./Footer";
 import ScrollToTop from "../ScrollToTop";
 import WhatsAppFab from "../common/WhatsAppFab";
 import StripeReturnHandler from "../common/StripeReturnHandler";
+import StickyMobileCTA from "./StickyMobileCTA";
 
 export default function Layout() {
   return (
@@ -16,6 +17,7 @@ export default function Layout() {
       </main>
       <Footer />
       <WhatsAppFab />
+      <StickyMobileCTA />
     </div>
   );
 }

@@ -88,6 +88,18 @@ export const cancelJob = (jobId, token) =>
   http.post(`/jobs/${jobId}/cancel`, null, { params: { token } }).then((r) => r.data);
 export const withdrawBid = (token, jobId) =>
   http.delete(`/jobs/${jobId}/bids/me`, authCfg(token)).then((r) => r.data);
+export const updateJobLocation = (token, jobId, lat, lng) =>
+  http.post(`/jobs/${jobId}/location`, { lat, lng }, authCfg(token)).then((r) => r.data);
+export const raiseDispute = (jobId, token, reason) =>
+  http.post(`/jobs/${jobId}/dispute`, { token, reason }).then((r) => r.data);
+export const raiseDriverDispute = (token, jobId, reason) =>
+  http.post(`/jobs/${jobId}/driver-dispute`, { reason }, authCfg(token)).then((r) => r.data);
+
+// ---- customer dashboard (magic link) ----
+export const requestCustomerAccess = (email) =>
+  http.post("/customer/request-access", { email, origin_url: window.location.origin }).then((r) => r.data);
+export const customerDashboard = (token) =>
+  http.get("/customer/dashboard", { params: { token } }).then((r) => r.data);
 
 // ---- marketplace: jobs (public) ----
 export const uploadJobPhoto = (file) => {
@@ -110,5 +122,11 @@ export const adminMarkPayout = (token, jobId) =>
 export const adminRefunds = (token) => http.get("/admin/refunds", authCfg(token)).then((r) => r.data);
 export const adminMarkRefund = (token, jobId) =>
   http.patch(`/admin/jobs/${jobId}/refund`, {}, authCfg(token)).then((r) => r.data);
+export const adminDisputes = (token) => http.get("/admin/disputes", authCfg(token)).then((r) => r.data);
+export const adminResolveDispute = (token, jobId, resolution) =>
+  http.patch(`/admin/jobs/${jobId}/dispute`, { resolution }, authCfg(token)).then((r) => r.data);
+export const adminSetFeatured = (token, driverId, featured) =>
+  http.patch(`/admin/drivers/${driverId}/featured`, { featured }, authCfg(token)).then((r) => r.data);
+export const adminReporting = (token) => http.get("/admin/reporting", authCfg(token)).then((r) => r.data);
 
 export const fileUrl = (fileId, token) => `${API}/files/${fileId}?token=${encodeURIComponent(token)}`;

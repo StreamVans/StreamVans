@@ -1,12 +1,12 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   LogOut, Loader2, ShieldCheck, Clock, XCircle, Ban, MapPin, Calendar, FileText,
-  PoundSterling, Truck, Star, BadgeCheck, Phone, Mail, User, CheckCircle2, Send,
+  PoundSterling, Truck, Star, BadgeCheck, Phone, Mail, User, CheckCircle2, Send, Navigation, AlertTriangle,
 } from "lucide-react";
 import useSeo from "../hooks/useSeo";
-import { driverMe, fetchAvailableJobs, fetchMyJobs, fetchMyBids, submitBid, driverUpdateJobStatus, withdrawBid } from "../api";
+import { driverMe, fetchAvailableJobs, fetchMyJobs, fetchMyBids, submitBid, driverUpdateJobStatus, withdrawBid, updateJobLocation, raiseDriverDispute } from "../api";
 import { getDriverSession, clearDriverSession, BADGE_STYLES, JOB_STATUS, NEXT_DRIVER_STATUS, DRIVER_STATUS_LABEL } from "../marketplace";
 
 const STATUS = {
@@ -62,6 +62,8 @@ export default function DriverDashboard() {
   const [myBids, setMyBids] = useState([]);
   const [tab, setTab] = useState("available");
   const [loading, setLoading] = useState(true);
+  const [sharing, setSharing] = useState(null);
+  const watchRef = useRef(null);
 
   const load = useCallback(async () => {
     if (!session?.token) { navigate("/driver/login"); return; }
@@ -104,6 +106,35 @@ export default function DriverDashboard() {
       toast.success("Bid withdrawn.");
       load();
     } catch (e) { toast.error(e?.response?.data?.detail || "Could not withdraw bid."); }
+  };
+
+  const stopSharing = useCallback(() => {
+    if (watchRef.current != null) { navigator.geolocation.clearWatch(watchRef.current); watchRef.current = null; }
+    setSharing(null);
+  }, []);
+
+  const toggleShareLocation = (jobId) => {
+    if (sharing === jobId) { stopSharing(); toast.message("Stopped sharing your location."); return; }
+    if (!navigator.geolocation) { toast.error("Location is not available on this device."); return; }
+    if (watchRef.current != null) navigator.geolocation.clearWatch(watchRef.current);
+    setSharing(jobId);
+    toast.success("Sharing your live location with the customer.");
+    watchRef.current = navigator.geolocation.watchPosition(
+      (pos) => { updateJobLocation(session.token, jobId, pos.coords.latitude, pos.coords.longitude).catch(() => {}); },
+      () => { toast.error("Couldn't access your location. Please allow location access."); stopSharing(); },
+      { enableHighAccuracy: true, maximumAge: 15000 }
+    );
+  };
+
+  useEffect(() => () => { if (watchRef.current != null) navigator.geolocation.clearWatch(watchRef.current); }, []);
+
+  const reportProblem = async (jobId) => {
+    const reason = window.prompt("Describe the problem with this job:");
+    if (!reason || !reason.trim()) return;
+    try {
+      await raiseDriverDispute(session.token, jobId, reason.trim());
+      toast.success("Your report has been sent to StreamVans support.");
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not submit your report."); }
   };
 
   const logout = () => { clearDriverSession(); navigate("/driver/login"); };
@@ -238,6 +269,12 @@ export default function DriverDashboard() {
                         ) : (
                           <p className="mt-4 text-sm text-amber-700 bg-amber-50 rounded-lg px-3 py-2 inline-flex items-center gap-2"><Clock className="h-4 w-4" /> Waiting for the customer to confirm completion to release your payout.</p>
                         )}
+                        <div className="mt-3 flex flex-wrap gap-3 border-t border-slate-100 pt-3">
+                          <button onClick={() => toggleShareLocation(j.id)} data-testid={`share-location-${j.id}`} className={`inline-flex items-center gap-1.5 text-sm font-semibold transition-colors ${sharing === j.id ? "text-emerald-700" : "text-bright hover:text-brand"}`}>
+                            {sharing === j.id ? <><span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" /> Sharing live location — tap to stop</> : <><Navigation className="h-4 w-4" /> Share live location</>}
+                          </button>
+                          <button onClick={() => reportProblem(j.id)} data-testid={`driver-report-${j.id}`} className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-700 hover:text-amber-800 transition-colors"><AlertTriangle className="h-4 w-4" /> Report a problem</button>
+                        </div>
                       </div>
                     );
                   })}

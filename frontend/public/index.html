@@ -4,8 +4,8 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#002C66" />
-        <meta name="description" content="StreamVans Ltd provides affordable removals, logistics, van hire, vehicle transportation and driving school car rental services across Dundee, Scotland and the UK. Reliable, professional and flexible transport solutions." />
-        <meta name="keywords" content="Removals Dundee, House Removals Scotland, Van Hire Dundee, Affordable Van Hire Scotland, Logistics Services Scotland, Moving Company Dundee, Student Removals Dundee, Vehicle Transportation Scotland, Car Transport Scotland, Delivery Services Dundee, Luton Van Hire, Transit Van Hire, Driving School Car Rental, Manual Driving School Car Hire, Automatic Driving School Car Hire, Removals Perth, Van Hire Edinburgh, Logistics Glasgow, Removals Aberdeen, Van Hire Fife" />
+        <meta name="description" content="StreamVans is the UK's trusted transport & logistics marketplace. Post a job and get competitive quotes from verified drivers for removals, vehicle transport, van hire and delivery across the UK." />
+        <meta name="keywords" content="transport marketplace UK, logistics marketplace UK, removal quotes UK, vehicle transport quotes UK, delivery driver jobs UK, transport contracts UK, moving services UK, man and van UK, courier delivery UK, van hire UK, vehicle transport UK, removals Dundee, removals Scotland" />
         <meta name="author" content="StreamVans Ltd" />
         <meta name="robots" content="index, follow" />
         <link rel="canonical" href="https://www.streamvans.com/" />
@@ -71,7 +71,47 @@
           }
         }
         </script>
-        <title>StreamVans Ltd | Removals, Logistics, Van Hire & Vehicle Transport Scotland</title>
+        <!-- Organization + WebSite + Marketplace structured data -->
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Organization",
+              "@id": "https://www.streamvans.com/#organization",
+              "name": "StreamVans Ltd",
+              "url": "https://www.streamvans.com/",
+              "logo": "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/ak81c2sf_ChatGPT%20Image%20May%2028%2C%202026%2C%2011_24_42%20PM.png",
+              "description": "The UK's trusted transport & logistics marketplace connecting customers with verified drivers for removals, vehicle transport, van hire and delivery.",
+              "email": "info@streamvans.com",
+              "telephone": "+441382699500",
+              "areaServed": {"@type": "Country", "name": "United Kingdom"},
+              "sameAs": []
+            },
+            {
+              "@type": "WebSite",
+              "@id": "https://www.streamvans.com/#website",
+              "url": "https://www.streamvans.com/",
+              "name": "StreamVans — UK Transport & Logistics Marketplace",
+              "publisher": {"@id": "https://www.streamvans.com/#organization"},
+              "potentialAction": {
+                "@type": "SearchAction",
+                "target": "https://www.streamvans.com/quote?from={search_term_string}",
+                "query-input": "required name=search_term_string"
+              }
+            },
+            {
+              "@type": "Service",
+              "name": "Transport & Logistics Marketplace",
+              "serviceType": "Transport marketplace",
+              "provider": {"@id": "https://www.streamvans.com/#organization"},
+              "areaServed": {"@type": "Country", "name": "United Kingdom"},
+              "offers": {"@type": "Offer", "description": "Post a job and receive competitive quotes from verified transport providers across the UK."}
+            }
+          ]
+        }
+        </script>
+        <title>StreamVans | UK Transport &amp; Logistics Marketplace — Removals, Van Hire &amp; Vehicle Transport</title>
         <script>window.addEventListener("error",function(e){if(e.error instanceof DOMException&&e.error.name==="DataCloneError"&&e.message&&e.message.includes("PerformanceServerTiming")){e.stopImmediatePropagation();e.preventDefault()}},true);</script>
         <script src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
     </head>
