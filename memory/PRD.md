@@ -18,6 +18,30 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-14 (fork) — Customer dashboard, live tracking, disputes, reporting, featured drivers, SEO
+- **Customer Dashboard** (`/my-jobs`): magic-link by email (`POST /api/customer/request-access` → emailed
+  link; non-revealing response) → tokenised dashboard (`GET /api/customer/dashboard`) listing the
+  customer's marketplace jobs + direct bookings, with Track/Manage links and **printable invoices**
+  (print CSS in index.css). Customer JWT via `create_customer_token`/`decode_customer_email`.
+- **Live GPS tracking:** driver shares browser geolocation (`POST /api/jobs/{id}/location`,
+  watchPosition) on active jobs; customer JobManage shows an **OpenStreetMap iframe** live map (no paid
+  API). Location only exposed to the customer post-payment while en_route/loading/delivered.
+- **Disputes:** customer (`POST /jobs/{id}/dispute`) & driver (`/driver-dispute`) raise; staff
+  **Disputes tab** (`GET /admin/disputes`, `PATCH /admin/jobs/{id}/dispute`) to resolve. Admin email alert.
+- **Admin Reporting:** staff **Overview tab** (`GET /admin/reporting`) — GMV, commission, payouts/refunds
+  due, jobs by status, open disputes, driver counts, bookings.
+- **Featured/Premium drivers (admin-granted):** `PATCH /admin/drivers/{id}/featured`; featured bids sort
+  first + show a Featured badge on customer bid cards and the driver list. (Free half of "premium
+  listings"; paid recurring subscriptions deferred — see below.)
+- **SEO:** JSON-LD (Organization + WebSite SearchAction + Service) in index.html, retargeted
+  meta/keywords to "transport marketplace UK / removal quotes UK / delivery driver jobs UK", real
+  route-based `sitemap.xml`, robots.txt, and a **sticky mobile Post-a-Job/Get-Quote bar** (hidden on
+  form/portal routes). Hero restructured per user: full-width headline+CTAs on top, image collage below.
+- **Tests:** testing agent iteration_8 — backend 16/16 + full frontend, 100%, no issues.
+- **DEFERRED (need a Stripe TEST key `sk_test_…` + Connect enabled):** Stripe Connect auto-payouts and
+  paid driver subscriptions (£19.99/£49.99 recurring). ⚠️ User pasted a LIVE key in chat — advised to
+  rotate it; NOT used/stored. The preview key can't do Connect/recurring, so these await a test key.
+
 ### 2026-06-13 (fork) — Marketplace redesign (homepage, nav, About, Revenue Model page, SEO)
 - **Homepage rebuilt** as a transport-marketplace experience: new Hero (3 colored CTAs — Get Instant
   Quote=green, Post a Job=blue, Become a Driver=orange + bento image collage), TrustBar (6 trust
