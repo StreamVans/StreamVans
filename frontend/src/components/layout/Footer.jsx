@@ -74,6 +74,7 @@ export default function Footer() {
           <p>© {year} StreamVans Ltd. All rights reserved.</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {LEGAL_DOCS.map((d) => (<Link key={d.slug} to={`/legal/${d.slug}`} className="hover:text-bright">{d.title}</Link>))}
+            <Link to="/staff" data-testid="footer-staff-login" className="hover:text-bright">Staff Login</Link>
           </div>
         </div>
       </div>

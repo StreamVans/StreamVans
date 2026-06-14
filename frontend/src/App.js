@@ -40,6 +40,7 @@ function App() {
           <Route path="/quote" element={<QuotePage />} />
           <Route path="/book" element={<BookPage />} />
           <Route path="/staff" element={<StaffPage />} />
+          <Route path="/admin" element={<StaffPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/post-job" element={<PostJob />} />
           <Route path="/job/:id" element={<JobManage />} />
