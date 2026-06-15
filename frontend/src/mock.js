@@ -56,7 +56,7 @@ export const PACKAGES = {
   ],
   "Removals": [
     { id: "rem-1man", name: "1 Man + Transit Van", resource: "rem-transit", type: "hourly",
-      hourly: 50, minHours: 2, best: "Small jobs & single items" },
+      hourly: 35, minHours: 2, best: "Small jobs & single items" },
     { id: "rem-2man", name: "2 Men + Large Van", resource: "rem-transit", type: "hourly",
       hourly: 60, minHours: 2, best: "1–2 bed flats" },
     { id: "rem-3man", name: "3 Men + Luton Van (Tail Lift)", resource: "rem-luton", type: "hourly",

@@ -43,7 +43,7 @@ PACKAGES = {
          "rates": {"Daily": 101, "Weekly": 575, "Monthly": 1850}},
     ],
     "Removals": [
-        {"id": "rem-1man", "name": "1 Man + Transit Van", "resource": "rem-transit", "type": "hourly", "hourly": 50, "minHours": 2},
+        {"id": "rem-1man", "name": "1 Man + Transit Van", "resource": "rem-transit", "type": "hourly", "hourly": 35, "minHours": 2},
         {"id": "rem-2man", "name": "2 Men + Large Van", "resource": "rem-transit", "type": "hourly", "hourly": 60, "minHours": 2},
         {"id": "rem-3man", "name": "3 Men + Luton Van (Tail Lift)", "resource": "rem-luton", "type": "hourly", "hourly": 75, "minHours": 3},
         {"id": "rem-fixed-transit", "name": "Local Fixed \u2014 Transit (\u22642 hrs)", "resource": "rem-transit", "type": "fixed", "fixed": 165},
