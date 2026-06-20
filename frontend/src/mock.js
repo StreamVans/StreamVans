@@ -46,13 +46,13 @@ export const CATEGORIES = ["Vehicle Rental", "Logistics", "Removals"];
 export const PACKAGES = {
   "Vehicle Rental": [
     { id: "car-manual", name: "Small/Medium Car (Manual)", resource: "rent-manual", type: "rental",
-      rates: { Daily: 40, Weekly: 255, Monthly: 795 } },
+      rates: { Daily: 40, Weekly: 128, Monthly: 398 } },
     { id: "car-auto", name: "Small/Medium Car (Automatic)", resource: "rent-auto", type: "rental",
-      rates: { Daily: 50, Weekly: 315, Monthly: 995 } },
+      rates: { Daily: 50, Weekly: 158, Monthly: 498 } },
     { id: "rent-transit", name: "Transit Van", resource: "rent-transit", type: "rental",
-      rates: { Daily: 74, Weekly: 425, Monthly: 1395 } },
+      rates: { Daily: 74, Weekly: 213, Monthly: 698 } },
     { id: "rent-luton", name: "Luton Van (with Tail Lift)", resource: "rent-luton", type: "rental",
-      rates: { Daily: 101, Weekly: 575, Monthly: 1850 } },
+      rates: { Daily: 101, Weekly: 288, Monthly: 925 } },
   ],
   "Removals": [
     { id: "rem-1man", name: "1 Man + Transit Van", resource: "rem-transit", type: "hourly",
