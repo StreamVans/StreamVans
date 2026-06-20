@@ -6,8 +6,9 @@ import { findService } from "../content";
 import { BUSINESS_INFO } from "../content";
 import QuoteForm from "../components/QuoteForm";
 
-export default function ServicePage() {
-  const { slug } = useParams();
+export default function ServicePage({ slug: slugProp }) {
+  const params = useParams();
+  const slug = slugProp || params.slug;
   const service = findService(slug);
   useSeo(service?.seoTitle, service?.metaDescription, `/${slug}`);
   useReveal([slug]);

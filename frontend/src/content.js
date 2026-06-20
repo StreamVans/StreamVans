@@ -118,8 +118,25 @@ export const SERVICES = [
     priceHint: "From \u00a350/hour or \u00a3165 local fixed price",
   },
   {
+    slug: "single-item",
+    nav: "Single Item",
+    h1: "Single Item & Furniture Delivery in Scotland & the UK",
+    seoTitle: "Single Item Delivery & Furniture Transport | StreamVans Ltd",
+    metaDescription: "Affordable single item and furniture delivery across Dundee, Scotland and the UK. Sofas, beds, appliances, marketplace and eBay pickups delivered safely by StreamVans Ltd.",
+    image: IMAGES.moversLoading,
+    tagline: "One item or a few \u2014 sofas, beds, appliances and marketplace buys delivered.",
+    intro: "Need just one item moved? StreamVans handles single-item and small furniture deliveries quickly and affordably. Perfect for Facebook Marketplace, eBay, Gumtree and Argos pickups, appliance delivery and student items \u2014 with insured, professional drivers and live tracking.",
+    offerings: [
+      { title: "Furniture Delivery", desc: "Sofas, wardrobes, beds and tables moved with care." },
+      { title: "Marketplace Pickups", desc: "Facebook Marketplace, eBay, Gumtree and Argos collections." },
+      { title: "Appliance Delivery", desc: "Fridges, washing machines and white goods transported safely." },
+      { title: "Single Item Moves", desc: "One-off items collected and delivered, often same-day." },
+    ],
+    priceHint: "From \u00a335 per single item",
+  },
+  {
     slug: "logistics",
-    nav: "Logistics",
+    nav: "Business Logistics",
     h1: "Logistics & Courier Services in Scotland",
     seoTitle: "Professional Logistics & Delivery Services in Scotland | StreamVans Ltd",
     metaDescription: "Logistics, courier and multi-drop delivery services across Scotland and the UK. Same-day delivery, business contracts and dedicated driver & van from StreamVans Ltd, Dundee.",
@@ -198,6 +215,10 @@ export const AREA_PAGES = [
   { slug: "edinburgh", name: "Edinburgh", blurb: "Professional removals and logistics to and from Edinburgh \u2014 a popular long-distance route from Dundee." },
   { slug: "glasgow", name: "Glasgow", blurb: "Removals, vehicle transport and deliveries across Glasgow and the west of Scotland." },
   { slug: "aberdeen", name: "Aberdeen", blurb: "Reliable removals, van hire and logistics covering Aberdeen and the north-east." },
+  { slug: "stirling", name: "Stirling", blurb: "Removals, van hire and vehicle transport across Stirling and central Scotland, with fast response from Dundee." },
+  { slug: "inverness", name: "Inverness", blurb: "Long-distance removals, logistics and vehicle transport to and from Inverness and the Highlands." },
+  { slug: "falkirk", name: "Falkirk", blurb: "House removals, deliveries and van hire across Falkirk, Grangemouth and the Forth Valley." },
+  { slug: "kirkcaldy", name: "Kirkcaldy", blurb: "Removals, student moves and single-item deliveries across Kirkcaldy and central Fife." },
 ];
 
 export const findArea = (slug) => AREA_PAGES.find((a) => a.slug === slug);
@@ -245,6 +266,80 @@ export const LEGAL_DOCS = [
       { heading: "Refunds", body: "Deposit and refund rules are confirmed at the time of booking. Contact info@streamvans.com to discuss any cancellation." },
     ],
   },
+  {
+    slug: "refund-policy",
+    title: "Refund Policy",
+    metaDescription: "Refund Policy for StreamVans Ltd \u2014 how refunds work for bookings, deposits and marketplace escrow jobs.",
+    sections: [
+      { heading: "Eligibility", body: "Refunds are considered where a job is cancelled before completion, a service is not delivered as agreed, or a duplicate or incorrect payment is taken." },
+      { heading: "Marketplace escrow", body: "For marketplace jobs, customer funds are held securely until completion. If a job is cancelled before the driver completes it, the held amount (less any non-refundable processing fees) is returned." },
+      { heading: "Processing time", body: "Approved refunds are returned to the original payment method, typically within 5\u201310 business days depending on your bank or card provider." },
+      { heading: "How to request", body: "Email info@streamvans.com with your booking or job reference and reason. Our team will review and respond promptly." },
+    ],
+  },
+  {
+    slug: "driver-terms",
+    title: "Driver & Partner Terms",
+    metaDescription: "Driver and transport partner terms for the StreamVans Ltd marketplace \u2014 verification, conduct, payments and commission.",
+    sections: [
+      { heading: "Verification", body: "Drivers and transport partners must provide valid identity, licence, insurance and vehicle documents. StreamVans verifies these before allowing bidding on jobs." },
+      { heading: "Conduct", body: "Partners must complete accepted jobs professionally, on time and with appropriate insurance and care for customer goods." },
+      { heading: "Commission & payouts", body: "StreamVans charges a 5% commission on completed jobs. Driver earnings (95%) are released after successful completion and customer confirmation." },
+      { heading: "Suspension", body: "Accounts may be suspended for fraud, repeated cancellations, unsafe practices, or failure to maintain valid documents and insurance." },
+    ],
+  },
+  {
+    slug: "customer-protection",
+    title: "Customer Protection & Escrow Policy",
+    metaDescription: "How StreamVans Ltd protects customers with secure escrow payments, verified drivers and dispute support.",
+    sections: [
+      { heading: "Secure escrow", body: "Customer payments for marketplace jobs are held securely by StreamVans and only released to the driver once the job is completed and confirmed." },
+      { heading: "Verified providers", body: "Only drivers who have passed identity, insurance and document verification can bid for and complete jobs." },
+      { heading: "Contact privacy", body: "Full addresses and contact details are protected until a deposit is paid, protecting both customers and drivers." },
+      { heading: "Dispute support", body: "If something goes wrong, raise a dispute from your job page and our team will mediate fairly before any funds are released." },
+    ],
+  },
+  {
+    slug: "insurance-liability",
+    title: "Insurance & Liability",
+    metaDescription: "Insurance and liability information for StreamVans Ltd transport, removals and vehicle delivery services.",
+    sections: [
+      { heading: "Cover provided", body: "Goods in Transit cover up to \u00a310,000 (removals), Cargo cover up to \u00a315,000 per load (logistics) and Public Liability up to \u00a35 million apply where stated for StreamVans-operated jobs." },
+      { heading: "Marketplace partners", body: "Independent transport partners carry their own valid insurance, which is verified before they can take jobs. Cover levels may vary by partner." },
+      { heading: "Limitations", body: "Cover excludes inherently fragile, perishable, hazardous or improperly packed items, and pre-existing damage. High-value items should be declared in advance." },
+      { heading: "Claims", body: "Report any loss or damage in writing to info@streamvans.com within 7 days, with photos and your booking or job reference." },
+    ],
+  },
+  {
+    slug: "complaints",
+    title: "Complaints Procedure",
+    metaDescription: "How to raise a complaint with StreamVans Ltd and how we handle and resolve it.",
+    sections: [
+      { heading: "Raising a complaint", body: "Email info@streamvans.com or call 01382 699 500 with your booking or job reference and a description of the issue." },
+      { heading: "Acknowledgement", body: "We aim to acknowledge complaints within 2 business days and to provide a full response within 10 business days." },
+      { heading: "Resolution", body: "We will investigate fairly, keep you updated, and where appropriate offer a remedy such as a re-service, partial refund or compensation." },
+    ],
+  },
+  {
+    slug: "accessibility",
+    title: "Accessibility Statement",
+    metaDescription: "StreamVans Ltd is committed to making our website and services accessible to everyone.",
+    sections: [
+      { heading: "Our commitment", body: "We aim to meet WCAG 2.1 AA guidance, using clear layouts, readable text, keyboard navigation and sufficient colour contrast across the StreamVans website." },
+      { heading: "Need help?", body: "If you have difficulty using any part of our site or booking a service, contact info@streamvans.com or call 01382 699 500 and we will assist you directly." },
+      { heading: "Feedback", body: "We welcome feedback on accessibility so we can keep improving the experience for all customers." },
+    ],
+  },
+  {
+    slug: "modern-slavery",
+    title: "Modern Slavery Statement",
+    metaDescription: "StreamVans Ltd modern slavery and anti-human-trafficking statement.",
+    sections: [
+      { heading: "Our position", body: "StreamVans Ltd has a zero-tolerance approach to modern slavery and human trafficking in our operations and supply chain." },
+      { heading: "Partners & drivers", body: "We verify the right to work and identity of drivers and partners, and expect all parties to comply with relevant employment and anti-slavery laws." },
+      { heading: "Reporting", body: "Any concerns about modern slavery can be reported in confidence to info@streamvans.com." },
+    ],
+  },
 ];
 
 export const findLegal = (slug) => LEGAL_DOCS.find((d) => d.slug === slug);
@@ -271,7 +366,7 @@ export const TRUST_BAR = [
 // Homepage marketplace services (8 icon cards). `to` maps to existing routes.
 export const MARKETPLACE_SERVICES = [
   { title: "Removals", icon: "Truck", desc: "Home & office removals with verified, insured movers.", to: "/removals" },
-  { title: "House Moves", icon: "Home", desc: "Single-item to full-home moves at competitive prices.", to: "/removals" },
+  { title: "Single Item Delivery", icon: "Home", desc: "Sofas, beds, appliances & marketplace pickups, delivered safely.", to: "/single-item" },
   { title: "Logistics Deliveries", icon: "PackageCheck", desc: "Same-day, multi-drop and courier deliveries UK-wide.", to: "/logistics" },
   { title: "Vehicle Transport", icon: "CarFront", desc: "Car transport, auction collection & dealer delivery.", to: "/vehicle-transport" },
   { title: "Van Hire", icon: "Caravan", desc: "Self-drive or with-driver Transit & Luton van hire.", to: "/van-hire" },

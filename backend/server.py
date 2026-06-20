@@ -163,6 +163,10 @@ class DriverRegisterInput(BaseModel):
     businessName: str = ""
     businessNumber: str = ""
     rightToWork: str = ""
+    coverageArea: str = ""
+    yearsExperience: str = ""
+    servicesOffered: str = ""
+    about: str = ""
 
 
 class DriverLoginInput(BaseModel):
@@ -756,6 +760,8 @@ async def driver_register(data: DriverRegisterInput):
         "password_hash": hash_password(data.password),
         "vehicleType": data.vehicleType, "vehicleReg": data.vehicleReg, "vehicleMakeModel": data.vehicleMakeModel,
         "businessName": data.businessName, "businessNumber": data.businessNumber, "rightToWork": data.rightToWork,
+        "coverageArea": data.coverageArea, "yearsExperience": data.yearsExperience,
+        "servicesOffered": data.servicesOffered, "about": data.about,
         "status": "pending", "documents": [], "rating": 0, "reviewCount": 0, "createdAt": now_iso(),
     }
     await db.drivers.insert_one(doc)

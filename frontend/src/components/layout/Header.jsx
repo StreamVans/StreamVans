@@ -10,9 +10,10 @@ const NAV = [
     label: "Services",
     items: [
       { label: "Removals", to: "/removals" },
+      { label: "Single Item", to: "/single-item" },
       { label: "Man & Van", to: "/post-job" },
       { label: "Vehicle Transport", to: "/vehicle-transport" },
-      { label: "Logistics", to: "/logistics" },
+      { label: "Business Logistics", to: "/logistics" },
       { label: "Van Hire", to: "/van-hire" },
       { label: "Driving School Vehicles", to: "/driving-school" },
     ],

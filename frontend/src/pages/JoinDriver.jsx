@@ -15,6 +15,7 @@ export default function JoinDriver() {
     name: "", email: "", phone: "", password: "",
     vehicleType: VEHICLE_TYPES[0], vehicleReg: "", vehicleMakeModel: "",
     businessName: "", businessNumber: "", rightToWork: "",
+    coverageArea: "", yearsExperience: "", servicesOffered: "", about: "",
   });
   const [files, setFiles] = useState({});
   const [busy, setBusy] = useState(false);
@@ -87,6 +88,16 @@ export default function JoinDriver() {
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Vehicle Registration<input className={inputCls} value={form.vehicleReg} onChange={(e) => set("vehicleReg", e.target.value)} placeholder="e.g. AB12 CDE" /></label>
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Make &amp; Model<input className={inputCls} value={form.vehicleMakeModel} onChange={(e) => set("vehicleMakeModel", e.target.value)} placeholder="e.g. Ford Transit 350" /></label>
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Right to Work (if applicable)<input className={inputCls} value={form.rightToWork} onChange={(e) => set("rightToWork", e.target.value)} placeholder="Share code / status" /></label>
+          </div>
+        </fieldset>
+
+        <fieldset className="bg-white rounded-2xl border border-slate-100 shadow-card p-6 sm:p-8">
+          <legend className="font-heading font-bold text-lg text-navy px-2">Experience &amp; coverage</legend>
+          <div className="grid sm:grid-cols-2 gap-4 mt-2">
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Coverage Area<input data-testid="drv-coverage" className={inputCls} value={form.coverageArea} onChange={(e) => set("coverageArea", e.target.value)} placeholder="e.g. Dundee, Fife, Scotland-wide" /></label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Years of Experience<input data-testid="drv-experience" className={inputCls} value={form.yearsExperience} onChange={(e) => set("yearsExperience", e.target.value)} placeholder="e.g. 5" /></label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5 sm:col-span-2">Services Offered<input data-testid="drv-services" className={inputCls} value={form.servicesOffered} onChange={(e) => set("servicesOffered", e.target.value)} placeholder="e.g. Removals, single-item delivery, vehicle transport" /></label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5 sm:col-span-2">About You / Your Business<textarea rows={3} data-testid="drv-about" className={inputCls} value={form.about} onChange={(e) => set("about", e.target.value)} placeholder="Tell customers about your experience, vehicles and the jobs you take on." /></label>
           </div>
         </fieldset>
 

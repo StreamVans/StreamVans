@@ -12,6 +12,29 @@
   <url><loc>https://www.streamvans.com/van-hire</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://www.streamvans.com/vehicle-transport</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://www.streamvans.com/driving-school</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://www.streamvans.com/single-item</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://www.streamvans.com/areas/dundee</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://www.streamvans.com/areas/perth</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/angus</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/fife</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/edinburgh</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/glasgow</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/aberdeen</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/stirling</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/inverness</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/falkirk</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/areas/kirkcaldy</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://www.streamvans.com/legal/privacy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/cookies</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/terms</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/cancellation</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/refund-policy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/driver-terms</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/customer-protection</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/insurance-liability</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/complaints</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/accessibility</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://www.streamvans.com/legal/modern-slavery</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
   <url><loc>https://www.streamvans.com/fleet</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://www.streamvans.com/areas</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://www.streamvans.com/about</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>

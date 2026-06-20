@@ -30,7 +30,7 @@ function App() {
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           {SERVICES.map((s) => (
-            <Route key={s.slug} path={`/${s.slug}`} element={<ServicePage />} />
+            <Route key={s.slug} path={`/${s.slug}`} element={<ServicePage slug={s.slug} />} />
           ))}
           <Route path="/fleet" element={<Fleet />} />
           <Route path="/areas" element={<AreasIndex />} />

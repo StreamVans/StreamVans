@@ -1,0 +1,53 @@
+{
+  "summary": "Verified 17-point content/SEO expansion. Found ONE critical routing bug (all 6 service pages redirected to home) caused by ServicePage using useParams() while the routes had no :slug segment. Applied a minimal coordination fix (pass slug as a prop) and re-verified: 6/6 service pages now render correctly with their proper H1 and content. All other items pass: 4 new area detail pages, 7 new legal pages, footer lists 11 legal links, /areas index shows 11 cities, Services dropdown contains 'Single Item' and 'Business Logistics' links, driver registration with the 4 new fields (coverageArea, yearsExperience, servicesOffered, about) succeeds and shows the 'Application received!' screen, homepage still loads and the 'Single Item Delivery' card links to /single-item. Backend tests 3/3 passing.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "fixed_bugs": [
+    {
+      "severity": "CRITICAL",
+      "component": "ServicePage routing",
+      "root_cause": "App.js defined routes per service as path={`/${s.slug}`} (no :slug param) AND mounted element={<ServicePage />}. ServicePage.jsx then called useParams() to obtain slug, which always returned {} on these routes. findService(undefined) returned undefined, triggering the early-return `<Navigate to=\"/\" replace />`. Net effect: every direct visit OR client-side navigation to /removals, /single-item, /vehicle-transport, /van-hire, /driving-school, /logistics was redirected to home after first paint. (Server returned 200/index.html and the bundle did contain the content strings, which is why earlier curl-based smoke checks looked green, but the SPA never rendered the page.)",
+      "fix_applied": "Pass slug as a prop from the route element (<ServicePage slug={s.slug} />) and read it inside ServicePage with `slugProp || useParams().slug`. Two-line, minimal, backward-compatible change.",
+      "files_changed": [
+        "/app/frontend/src/App.js",
+        "/app/frontend/src/pages/ServicePage.jsx"
+      ],
+      "verified": "All 6 service routes now load with the correct H1 (e.g. 'Single Item & Furniture Delivery in Scotland & the UK'), the 4 'Single Item' offerings render, the QuoteForm sidebar is present, and the URL stays at /<slug>."
+    }
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_content_expansion.py",
+    "/app/test_reports/pytest/content_expansion.xml"
+  ],
+  "action_items": [
+    "(Optional polish) Consider switching the per-service Route definitions to a single `/:serviceSlug` parameterised route guarded against non-service slugs, instead of one Route per SERVICES entry — would have prevented this whole class of bug.",
+    "Carry-over from iter_8 still open: server.py is ~1550 lines and should be split; FastAPI on_event is deprecated (use lifespan); CORS uses allow_origins=['*'] + allow_credentials=True; customer dashboard token 30-day non-rotating; /api/customer/request-access has no rate limit; dispute endpoint has no time-window restriction."
+  ],
+  "critical_code_review_comments": [
+    "ServicePage routing bug (now fixed): the App.js → ServicePage interface relied on a URL param that the route never declared. A simple defensive line `if (!slug) return <Navigate to=\"/\" replace />` masked the real failure mode (silent redirect) — recommend logging or a NotFound for missing service slugs so this is visible in dev next time.",
+    "Header.jsx 'Services' dropdown lists 'Man & Van' pointing to /post-job — that's a marketplace flow, not a service detail page. Cosmetic but slightly inconsistent with the other items.",
+    "JoinDriver.jsx form sends yearsExperience as a string ('5'). Backend DriverRegisterInput types it as str (line 167) — consistent, but consider validating it as a non-negative integer if it will be used for ranking/sorting later."
+  ],
+  "updated_files": [
+    "/app/frontend/src/App.js",
+    "/app/frontend/src/pages/ServicePage.jsx",
+    "/app/backend/tests/test_content_expansion.py"
+  ],
+  "success_rate": {
+    "backend": "100% (3/3 new tests; previous suites unaffected)",
+    "frontend": "100% after fix (was 6 of the ~24 verified routes failing before fix)"
+  },
+  "test_credentials": "Driver registration uses random unique emails each run (TEST_drv_*@streamvans-test.com, playwright_drv_*@streamvans-test.com). No login needed for the rest. Staff portal (unused this round): staff@streamvans.com / StreamVans2026!",
+  "seed_data_creation": "Created 3 throwaway driver accounts (2 from pytest, 1 from Playwright) with status=pending. They remain in the DB but are clearly TEST_-prefixed / playwright_-prefixed and harmless.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "ServicePage now accepts an optional slug prop from App.js routes. If you add new service pages, add the entry to SERVICES in content.js — App.js will auto-mount the route AND auto-pass the slug prop. Backend POST /api/drivers/register accepts and persists coverageArea/yearsExperience/servicesOffered/about (strings) — verified via /api/drivers/me echo in test_content_expansion.py. The /api SPA shell returns 200 for unknown SPA paths (CRA dev server) so do NOT rely on HTTP status to confirm a route works — always assert the rendered H1 via Playwright + networkidle + a 1–2s settle wait.",
+  "rca of the issue": "ServicePage.jsx tried to read `slug` from useParams() but the corresponding routes in App.js declared no :slug segment, so slug was always undefined and the page silently redirected to home. Reproduction: visit /single-item (or any service route) in a real browser → URL flips to / within ~1s and homepage renders. Curl/server-side check would not catch this because CRA serves the same index.html shell for every path. Fix: pass the slug as a prop from the per-service Route element and prefer the prop over useParams(). Verified by re-running the Playwright route check after hot-reload — all 6 service routes now keep their URL and render the correct H1, offerings and quote-form sidebar."
+}
