@@ -11,20 +11,7 @@ export default function MeetDirector() {
           <h2 className="mt-2 font-heading font-extrabold text-3xl sm:text-4xl text-navy">Meet Our Director</h2>
         </div>
 
-        <div className="mt-14 grid lg:grid-cols-[0.85fr_1.15fr] gap-10 lg:gap-14 items-center">
-          {/* Photo */}
-          <div className="reveal relative mx-auto w-full max-w-sm">
-            <div className="absolute -bottom-4 -right-4 h-full w-full rounded-3xl bg-sky -z-0" aria-hidden="true" />
-            <div className="absolute -top-4 -left-4 h-24 w-24 rounded-2xl bg-brand/10 -z-0" aria-hidden="true" />
-            <img
-              src={DIRECTOR.photo}
-              alt={DIRECTOR.name}
-              loading="lazy"
-              className="relative z-10 w-full aspect-square object-cover rounded-3xl shadow-card border border-slate-100"
-              data-testid="director-photo"
-            />
-          </div>
-
+        <div className="mt-14 max-w-3xl mx-auto">
           {/* Content */}
           <div className="reveal">
             <h3 className="font-heading font-extrabold text-2xl sm:text-3xl text-navy" data-testid="director-name">{DIRECTOR.name}</h3>
