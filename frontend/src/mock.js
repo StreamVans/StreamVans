@@ -41,6 +41,31 @@ export const RESOURCES = [
 
 export const CATEGORIES = ["Vehicle Rental", "Logistics", "Removals"];
 
+// ---- Real vehicle photos shown on the homepage fleet section + booking/quote previews ----
+export const VEHICLE_IMAGES = {
+  car: "https://images.unsplash.com/photo-1630019636119-6f3b65ce35dd?crop=entropy&cs=srgb&fm=jpg&q=85&w=1000",
+  transit: "https://images.unsplash.com/photo-1641199788912-9a7385a35c82?crop=entropy&cs=srgb&fm=jpg&q=85&w=1000",
+  luton: "https://images.unsplash.com/photo-1601467995997-ac1ae9a8fff4?crop=entropy&cs=srgb&fm=jpg&q=85&w=1000",
+  transporter: "https://images.unsplash.com/photo-1761917904658-2a9ecb84a169?crop=entropy&cs=srgb&fm=jpg&q=85&w=1000",
+};
+
+export const VEHICLE_LABEL = {
+  car: "Small / Medium Car",
+  transit: "Extra-Large Transit Van",
+  luton: "Luton Van (Tail Lift)",
+};
+
+// Map a bookable package to its vehicle type so we can show the right photo.
+export function vehicleKey(pkg) {
+  const r = `${pkg?.resource || ""} ${pkg?.id || ""} ${pkg?.name || ""}`.toLowerCase();
+  if (r.includes("luton")) return "luton";
+  if (r.includes("transit") || r.includes("large van")) return "transit";
+  if (r.includes("manual") || r.includes("auto") || r.includes("car")) return "car";
+  return null;
+}
+
+export const vehicleImage = (pkg) => VEHICLE_IMAGES[vehicleKey(pkg)] || null;
+
 // ---- Packages per category ----
 // type defines how the dynamic quote is computed.
 export const PACKAGES = {

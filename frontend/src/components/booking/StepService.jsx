@@ -1,7 +1,9 @@
 import { CATEGORIES } from "../../mock";
 import { Field, inputCls } from "./bookingShared";
+import VehiclePreview from "../common/VehiclePreview";
 
 export default function StepService({ form, set, packages }) {
+  const selected = packages.find((p) => p.id === form.packageId);
   return (
     <div className="space-y-5" data-testid="booking-step-1">
       <h3 className="font-heading font-bold text-xl text-navy">1. Choose your service</h3>
@@ -22,6 +24,7 @@ export default function StepService({ form, set, packages }) {
           </label>
         ))}
       </div>
+      <VehiclePreview pkg={selected} />
     </div>
   );
 }

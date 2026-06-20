@@ -6,6 +6,7 @@ import axios from "axios";
 import { CATEGORIES, getPackages, findPackage, computeQuote, VAT_RATE, gbp } from "../mock";
 import DynamicFields from "./booking/DynamicFields";
 import { buildFields } from "./booking/bookingHelpers";
+import VehiclePreview from "./common/VehiclePreview";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const inputCls = "rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-bright focus:ring-2 focus:ring-bright/20 transition-shadow";
@@ -90,6 +91,8 @@ export default function QuoteForm({ compact = false }) {
           </select>
         </label>
       </div>
+
+      <VehiclePreview pkg={pkg} className="mt-4" />
 
       <div className="mt-4">
         <DynamicFields pkg={pkg} form={form} set={set} />

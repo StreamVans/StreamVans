@@ -3,6 +3,7 @@ import useSeo from "../hooks/useSeo";
 import Hero from "../components/home/Hero";
 import TrustBar from "../components/home/TrustBar";
 import ServicesOverview from "../components/home/ServicesOverview";
+import FleetShowcase from "../components/home/FleetShowcase";
 import HowItWorks from "../components/home/HowItWorks";
 import JobMarketplaceSection from "../components/home/JobMarketplaceSection";
 import DriverNetwork from "../components/home/DriverNetwork";
@@ -25,6 +26,7 @@ export default function Home() {
       <Hero />
       <TrustBar />
       <ServicesOverview />
+      <FleetShowcase />
       <HowItWorks />
       <JobMarketplaceSection />
       <DriverNetwork />
