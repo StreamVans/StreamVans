@@ -18,6 +18,27 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-20 (fork) — 17-point content/SEO expansion (services, cities, legal, driver fields)
+- **6th service page** added: `/single-item` (Single Item & Furniture Delivery) in content.js SERVICES;
+  added to Header Services dropdown + homepage MARKETPLACE_SERVICES card. Logistics nav relabelled
+  "Business Logistics". (6 service pages total: removals, single-item, vehicle-transport, van-hire,
+  driving-school, logistics.)
+- **City SEO pages 7→11:** added Stirling, Inverness, Falkirk, Kirkcaldy to AREA_PAGES (auto-routed via
+  /areas/:slug + footer + sitemap). LocalBusiness JSON-LD areaServed updated.
+- **Legal pages 4→11:** added refund-policy, driver-terms, customer-protection, insurance-liability,
+  complaints, accessibility, modern-slavery (auto-routed via /legal/:slug + footer + sitemap).
+- **Driver application** expanded with an "Experience & coverage" fieldset: coverageArea, yearsExperience,
+  servicesOffered, about (JoinDriver.jsx + DriverRegisterInput + driver_register persists them).
+- **sitemap.xml** expanded with all new service/area/legal routes; LocalBusiness offer catalog updated.
+- **Email notifications (already present, re-verified):** admin emails fire for quote-request,
+  booking 'started' (abandoned), and 'payment_failed' to info@streamvans.com — no new work needed.
+- **CRITICAL bug fixed (by testing agent, iteration_9):** all 6 service routes silently redirected to
+  home because App.js routes had no :slug segment but ServicePage read useParams().slug. Fixed by passing
+  `slug` as a prop: `<ServicePage slug={s.slug} />` + `slugProp || params.slug`. 100% pass after fix.
+- **NOT done (cannot via code):** remove "Made with Emergent" badge (platform-injected); remove third-party
+  "Corevans" from Google (external site / Search Console). Stripe Connect auto-payouts still need a sk_test_ key.
+- Tests: backend 3/3 (test_content_expansion.py), frontend 100% (iteration_9.json).
+
 ### 2026-06-14 (fork) — Customer dashboard, live tracking, disputes, reporting, featured drivers, SEO
 - **Customer Dashboard** (`/my-jobs`): magic-link by email (`POST /api/customer/request-access` → emailed
   link; non-revealing response) → tokenised dashboard (`GET /api/customer/dashboard`) listing the
