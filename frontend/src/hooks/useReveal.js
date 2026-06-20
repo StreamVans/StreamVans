@@ -17,5 +17,6 @@ export default function useReveal(deps = []) {
     );
     els.forEach((el) => obs.observe(el));
     return () => obs.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 }
