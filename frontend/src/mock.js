@@ -45,7 +45,7 @@ export const CATEGORIES = ["Vehicle Rental", "Logistics", "Removals"];
 export const VEHICLE_IMAGES = {
   car: "https://images.unsplash.com/photo-1630019636119-6f3b65ce35dd?crop=entropy&cs=srgb&fm=jpg&q=85&w=1000",
   transit: "https://images.unsplash.com/photo-1641199788912-9a7385a35c82?crop=entropy&cs=srgb&fm=jpg&q=85&w=1000",
-  luton: "https://images.unsplash.com/photo-1601467995997-ac1ae9a8fff4?crop=entropy&cs=srgb&fm=jpg&q=85&w=1000",
+  luton: "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/miw8x2ed_luton%20box%20van.png",
   transporter: "https://images.unsplash.com/photo-1761917904658-2a9ecb84a169?crop=entropy&cs=srgb&fm=jpg&q=85&w=1000",
 };
 
