@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 
-const FLEET_IMG = "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/dwpy4ur5_Screenshot%202026-06-20%20025613.png";
+const FLEET_IMG = "/fleet/sv-fleet.jpg";
 
 export default function FleetBanner() {
   return (

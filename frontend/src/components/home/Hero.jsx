@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, FileText, Truck } from "lucide-react";
 
-const HERO_FLEET = "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/1yj6aeaq_Screenshot%202026-06-20%20025613.png";
+const HERO_FLEET = "/fleet/sv-fleet.jpg";
 
 export default function Hero() {
   return (
