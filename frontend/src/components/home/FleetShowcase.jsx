@@ -6,7 +6,7 @@ import SectionHeading from "../common/SectionHeading";
 const VEHICLES = [
   {
     img: VEHICLE_IMAGES.transit,
-    name: "Extra-Large Transit Van",
+    name: "Large Transit Van LWB",
     specs: "High-roof LWB \u2022 up to ~1,200kg",
     ideal: ["House & flat moves", "Business deliveries", "Furniture transport"],
   },
@@ -42,7 +42,7 @@ export default function FleetShowcase() {
             const wrapperProps = v.to ? { to: v.to } : {};
             return (
               <Wrapper key={v.name} {...wrapperProps} data-testid={`fleet-vehicle-${i}`} className="reveal card-lift bg-white rounded-2xl border border-slate-100 shadow-card overflow-hidden flex flex-col" style={{ transitionDelay: `${i * 70}ms` }}>
-                <img src={v.img} alt={v.name} className="w-full h-52 object-cover" loading="lazy" />
+                <img src={v.img} alt={v.name} className="w-full h-52 object-contain bg-slate-50" loading="lazy" />
                 <div className="p-6 flex flex-col flex-1">
                   <h3 className="font-heading font-bold text-navy text-lg">{v.name}</h3>
                   <p className="text-sm text-bright font-medium mt-1">{v.specs}</p>

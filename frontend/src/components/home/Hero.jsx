@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, FileText, Truck } from "lucide-react";
-import { MARKETPLACE_IMAGES } from "../../content";
+
+const HERO_FLEET = "https://customer-assets.emergentagent.com/job_pro-website-design-1/artifacts/1yj6aeaq_Screenshot%202026-06-20%20025613.png";
 
 export default function Hero() {
   return (
@@ -30,17 +31,9 @@ export default function Hero() {
           </div>
         </div>
 
-        {/* Below: wide image collage */}
-        <div className="mt-12 sm:mt-14 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4" data-testid="hero-collage">
-          <div className="rounded-lg overflow-hidden ring-1 ring-white/20 col-span-2 sm:col-span-2">
-            <img src={MARKETPLACE_IMAGES.driver} alt="Verified delivery driver" className="w-full h-48 sm:h-64 object-cover" />
-          </div>
-          <div className="rounded-lg overflow-hidden ring-1 ring-white/20">
-            <img src={MARKETPLACE_IMAGES.logistics} alt="Logistics transport fleet" className="w-full h-48 sm:h-64 object-cover" />
-          </div>
-          <div className="rounded-lg overflow-hidden ring-1 ring-white/20">
-            <img src={MARKETPLACE_IMAGES.customer} alt="Customer removals boxes" className="w-full h-48 sm:h-64 object-cover" />
-          </div>
+        {/* Below: hero fleet image */}
+        <div className="mt-12 sm:mt-14 rounded-xl overflow-hidden ring-1 ring-white/20 shadow-2xl" data-testid="hero-fleet-image">
+          <img src={HERO_FLEET} alt="StreamVans fleet of vans ready for removals, deliveries and transport across the UK" className="w-full h-56 sm:h-80 lg:h-[420px] object-cover object-center" />
         </div>
       </div>
       <div className="absolute bottom-0 inset-x-0 leading-none">
