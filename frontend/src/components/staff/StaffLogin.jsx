@@ -3,7 +3,7 @@ import { STAFF_LOGIN_HINT } from "../../mock";
 
 export default function StaffLogin({ creds, setCreds, onLogin }) {
   return (
-    <form onSubmit={onLogin} className="reveal mt-8 max-w-md bg-white rounded-2xl border border-slate-100 shadow-card p-6 sm:p-8">
+    <form onSubmit={onLogin} className="mt-8 max-w-md bg-white rounded-2xl border border-slate-100 shadow-card p-6 sm:p-8">
       <div className="flex items-center gap-2 text-navy">
         <Lock className="h-5 w-5 text-bright" />
         <h3 className="font-heading font-bold text-lg">Staff Login</h3>

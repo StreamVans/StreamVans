@@ -18,14 +18,19 @@ import DisputesAdmin from "./staff/DisputesAdmin";
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
 export default function StaffPortal() {
-  const [token, setToken] = useState(null);
+  const [token, setToken] = useState(() => localStorage.getItem("sv_staff_token"));
   const [creds, setCreds] = useState({ email: "", password: "" });
   const [block, setBlock] = useState({ resource: RESOURCES[0].id, date: "", slot: TIME_SLOTS[0], note: "" });
   const [bookings, setBookings] = useState([]);
   const [blocks, setBlocks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [resendingId, setResendingId] = useState(null);
-  const [tab, setTab] = useState("bookings");
+  const [tab, setTab] = useState("drivers");
+
+  const logout = useCallback(() => {
+    localStorage.removeItem("sv_staff_token");
+    setToken(null);
+  }, []);
 
   const refresh = useCallback(async (tk) => {
     setLoading(true);
@@ -35,11 +40,11 @@ export default function StaffPortal() {
       setBlocks(bl);
     } catch {
       toast.error("Session expired. Please log in again.");
-      setToken(null);
+      logout();
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [logout]);
 
   useEffect(() => { if (token) refresh(token); }, [token, refresh]);
 
@@ -47,6 +52,7 @@ export default function StaffPortal() {
     e.preventDefault();
     try {
       const { token: tk } = await staffLogin(creds.email, creds.password);
+      localStorage.setItem("sv_staff_token", tk);
       setToken(tk);
       toast.success("Welcome back, StreamVans staff.");
     } catch {
@@ -98,7 +104,7 @@ export default function StaffPortal() {
   return (
     <section id="staff" className="py-20 sm:py-24 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="reveal max-w-2xl">
+        <div className="max-w-2xl">
           <p className="text-bright font-semibold uppercase tracking-wider text-sm">Staff Portal</p>
           <h2 className="mt-2 font-heading font-extrabold text-3xl sm:text-4xl text-navy">
             Staff login &amp; booking dashboard
@@ -112,14 +118,14 @@ export default function StaffPortal() {
         {!token ? (
           <StaffLogin creds={creds} setCreds={setCreds} onLogin={login} />
         ) : (
-          <div className="reveal mt-8 space-y-7">
+          <div className="mt-8 space-y-7">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-2 text-navy">
                 <LayoutDashboard className="h-5 w-5 text-bright" />
                 <h3 className="font-heading font-bold text-xl">Owner Dashboard</h3>
                 {loading && <Loader2 className="h-4 w-4 animate-spin text-bright" />}
               </div>
-              <button onClick={() => setToken(null)} data-testid="staff-logout" className="inline-flex items-center gap-2 border border-slate-200 text-ink font-semibold px-4 py-2.5 rounded-lg hover:bg-slate-50 transition-colors">
+              <button onClick={logout} data-testid="staff-logout" className="inline-flex items-center gap-2 border border-slate-200 text-ink font-semibold px-4 py-2.5 rounded-lg hover:bg-slate-50 transition-colors">
                 <LogOut className="h-4 w-4" /> Logout
               </button>
             </div>
