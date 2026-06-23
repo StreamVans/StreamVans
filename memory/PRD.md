@@ -18,6 +18,26 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-21 (fork) — LD removals labour charge + strict contact validation
+- **£100 "Loading & offloading labour"** added to both long-distance removal packages
+  (rem-ld-transit, rem-ld-luton) — mirrored in frontend (mock.js `pricePerMile` + `labour:100`)
+  and backend (pricing.py `_price_per_mile` + `labour:100`). Verified: LD-Transit 100mi = £180 min +
+  £100 = £280 subtotal; LD-Luton = £350. Non-LD packages correctly omit the line.
+- **Strict UK email / phone / postcode validation** — new `frontend/src/lib/validators.js`
+  (isValidEmail, isValidUKPhone, isValidUKPostcode + sanitizers). Wired into QuoteForm, booking
+  StepCustomer (validateStep step 4), and PostJob: input sanitization (strips invalid chars),
+  inline red errors, and submit/advance blocked until valid.
+- **Server-side validation** (defense-in-depth, Pydantic v2 field_validator): phone on BookingInput,
+  QuoteRequestInput, JobPostInput, DriverRegisterInput; postcode on QuoteRequestInput. Emails already
+  EmailStr. Verified via curl: invalid phone/postcode/email → 422; valid → 200.
+- **Staff portal UX** (prior turn): default tab now Driver Verification, token persisted in localStorage
+  (stays logged in on refresh), removed fade-in on staff area.
+- Tests: test_pricing.py 12/12 pass (updated stale hourly/rental expectations to current prices);
+  frontend validation 20/20 pass (iteration_11.json).
+- ⚠️ KNOWN PRODUCTION BLOCKER (pre-existing, NOT from this work): backend Stripe key is an EXPIRED
+  `sk_live_` key → /jobs/{id}/accept-bid and booking checkout return 500. User must supply a valid
+  Stripe key (sk_test_ for preview; valid live key for production).
+
 ### 2026-06-20 (fork) — 17-point content/SEO expansion (services, cities, legal, driver fields)
 - **6th service page** added: `/single-item` (Single Item & Furniture Delivery) in content.js SERVICES;
   added to Header Services dropdown + homepage MARKETPLACE_SERVICES card. Logistics nav relabelled
