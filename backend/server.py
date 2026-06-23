@@ -34,6 +34,10 @@ from emailer import (
 )
 from fastapi.responses import Response
 from auth import hash_password, verify_password, create_driver_token, decode_driver_token
+from connect import (
+    create_express_account, create_account_link, create_login_link, get_account_status,
+    create_transfer, get_session_payment_intent, refund_payment_intent,
+)
 from storage import put_object, get_object, init_storage, content_type_for, ALLOWED_EXT, MAX_FILE_BYTES, APP_NAME
 
 logger = logging.getLogger(__name__)
@@ -371,6 +375,9 @@ def driver_public(d: dict) -> dict:
     d["reviewCount"] = int(d.get("reviewCount", 0))
     d["totalEarnings"] = round(float(d.get("totalEarnings", 0) or 0), 2)
     d["featured"] = bool(d.get("featured", False))
+    d["stripeConnected"] = bool(d.get("stripeAccountId"))
+    d["payoutsEnabled"] = bool(d.get("payoutsEnabled", False))
+    d["detailsSubmitted"] = bool(d.get("detailsSubmitted", False))
     return d
 
 
@@ -813,6 +820,68 @@ async def driver_me(driver: dict = Depends(get_current_driver)):
     return driver_public(driver)
 
 
+class ConnectOnboardInput(BaseModel):
+    origin_url: str
+
+
+@api_router.post("/drivers/connect/onboard")
+async def driver_connect_onboard(data: ConnectOnboardInput, driver: dict = Depends(get_current_driver)):
+    """Create (or reuse) the driver's Stripe Express account and return an onboarding link."""
+    account_id = driver.get("stripeAccountId")
+    try:
+        if not account_id:
+            account_id = create_express_account(driver["email"], driver.get("name", ""))
+            await db.drivers.update_one({"id": driver["id"]}, {"$set": {"stripeAccountId": account_id}})
+        origin = data.origin_url.rstrip("/")
+        url = create_account_link(
+            account_id,
+            refresh_url=f"{origin}/driver/dashboard?connect=refresh",
+            return_url=f"{origin}/driver/dashboard?connect=done",
+        )
+        return {"url": url}
+    except Exception as e:  # noqa: BLE001
+        logger.error("Stripe Connect onboarding failed for %s: %s", driver["id"], e)
+        msg = str(e)
+        if "signed up for Connect" in msg:
+            raise HTTPException(
+                status_code=400,
+                detail="Stripe Connect isn't enabled on the StreamVans Stripe account yet. "
+                       "An admin must enable Connect at dashboard.stripe.com/connect, then try again.",
+            )
+        raise HTTPException(status_code=400, detail="Could not start Stripe payout setup. Please try again.")
+
+
+@api_router.get("/drivers/connect/status")
+async def driver_connect_status(driver: dict = Depends(get_current_driver)):
+    account_id = driver.get("stripeAccountId")
+    if not account_id:
+        return {"connected": False, "payoutsEnabled": False, "detailsSubmitted": False, "chargesEnabled": False}
+    try:
+        st = get_account_status(account_id)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Connect status lookup failed for %s: %s", driver["id"], e)
+        return {"connected": True, "payoutsEnabled": bool(driver.get("payoutsEnabled")),
+                "detailsSubmitted": bool(driver.get("detailsSubmitted")), "chargesEnabled": bool(driver.get("chargesEnabled"))}
+    await db.drivers.update_one({"id": driver["id"]}, {"$set": {
+        "payoutsEnabled": st["payoutsEnabled"], "chargesEnabled": st["chargesEnabled"],
+        "detailsSubmitted": st["detailsSubmitted"],
+    }})
+    return {"connected": True, **st}
+
+
+@api_router.post("/drivers/connect/login-link")
+async def driver_connect_login_link(driver: dict = Depends(get_current_driver)):
+    """Express dashboard link so connected drivers can view payouts/balance."""
+    account_id = driver.get("stripeAccountId")
+    if not account_id:
+        raise HTTPException(status_code=400, detail="Set up payouts first.")
+    try:
+        return {"url": create_login_link(account_id)}
+    except Exception as e:  # noqa: BLE001
+        logger.error("Connect login link failed: %s", e)
+        raise HTTPException(status_code=502, detail="Could not open your Stripe dashboard.")
+
+
 # ================= UPLOADS =================
 async def _store_upload(file: UploadFile, owner_type: str, owner_id: str, doc_type: str) -> dict:
     ext = file.filename.rsplit(".", 1)[-1].lower() if file.filename and "." in file.filename else ""
@@ -1174,6 +1243,26 @@ def _job_as_booking(job: dict) -> dict:
 
 
 # ---------------- Completion + review (customer) ----------------
+async def _attempt_auto_payout(job: dict) -> dict:
+    """Try to auto-transfer the driver's 95% earnings via Stripe Connect.
+
+    Returns the payout fields to set on the job. Falls back to 'due' (manual admin
+    payout) when the driver hasn't completed Stripe Connect onboarding.
+    """
+    driver = await db.drivers.find_one({"id": job.get("assignedDriverId")})
+    earnings = round(float(job.get("driverEarnings") or 0), 2)
+    if driver and driver.get("stripeAccountId") and driver.get("payoutsEnabled") and earnings > 0:
+        try:
+            transfer_id = create_transfer(driver["stripeAccountId"], earnings, job["id"])
+            logger.info("Auto-payout £%.2f to driver %s for job %s (transfer %s)",
+                        earnings, driver["id"], job["id"], transfer_id)
+            return {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso(),
+                    "payoutMethod": "stripe_connect", "transferId": transfer_id}
+        except Exception as e:  # noqa: BLE001
+            logger.error("Auto-payout transfer failed for job %s: %s", job["id"], e)
+    return {"payoutStatus": "due"}
+
+
 @api_router.post("/jobs/{job_id}/confirm-complete")
 async def confirm_complete(job_id: str, token: str = Query(...)):
     job = await db.jobs.find_one({"id": job_id})
@@ -1181,10 +1270,14 @@ async def confirm_complete(job_id: str, token: str = Query(...)):
         raise HTTPException(status_code=404, detail="Job not found")
     if job.get("status") != "delivered":
         raise HTTPException(status_code=400, detail="The job must be marked delivered before you can confirm completion.")
+
+    payout = await _attempt_auto_payout(job)
     await db.jobs.update_one(
         {"id": job_id},
-        {"$set": {"status": "completed", "payoutStatus": "due", "completedAt": now_iso()}},
+        {"$set": {"status": "completed", "completedAt": now_iso(), **payout}},
     )
+    job.update({"status": "completed", **payout})
+
     driver_id = job.get("assignedDriverId")
     if driver_id:
         await db.drivers.update_one(
@@ -1192,11 +1285,12 @@ async def confirm_complete(job_id: str, token: str = Query(...)):
             {"$inc": {"completedJobs": 1, "totalEarnings": round(float(job.get("driverEarnings") or 0), 2)}},
         )
         driver = await db.drivers.find_one({"id": driver_id})
-        try:
-            send_payout_due_admin(clean(job), driver_card(driver) if driver else {})
-        except Exception as e:  # noqa: BLE001
-            logger.warning("payout-due email skipped: %s", e)
-    return {"ok": True, "status": "completed"}
+        if payout.get("payoutStatus") == "due":  # only nudge admin when a manual payout is needed
+            try:
+                send_payout_due_admin(clean(job), driver_card(driver) if driver else {})
+            except Exception as e:  # noqa: BLE001
+                logger.warning("payout-due email skipped: %s", e)
+    return {"ok": True, "status": "completed", "payoutStatus": payout.get("payoutStatus")}
 
 
 @api_router.post("/jobs/{job_id}/review")
@@ -1447,11 +1541,17 @@ async def admin_mark_payout(job_id: str, _: dict = Depends(require_staff)):
         raise HTTPException(status_code=404, detail="Job not found")
     if job.get("payoutStatus") != "due":
         raise HTTPException(status_code=400, detail="Payout can only be released for completed jobs awaiting payout.")
-    await db.jobs.update_one(
-        {"id": job_id},
-        {"$set": {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso()}},
-    )
-    return {"ok": True, "payoutStatus": "paid"}
+    driver = await db.drivers.find_one({"id": job.get("assignedDriverId")})
+    earnings = round(float(job.get("driverEarnings") or 0), 2)
+    update = {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso(), "payoutMethod": "manual"}
+    if driver and driver.get("stripeAccountId") and driver.get("payoutsEnabled") and earnings > 0:
+        try:
+            update["transferId"] = create_transfer(driver["stripeAccountId"], earnings, job["id"])
+            update["payoutMethod"] = "stripe_connect"
+        except Exception as e:  # noqa: BLE001
+            logger.error("Admin payout transfer failed for job %s: %s", job_id, e)
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    return {"ok": True, "payoutStatus": "paid", "method": update["payoutMethod"]}
 
 
 @api_router.get("/admin/refunds")
@@ -1475,10 +1575,18 @@ async def admin_mark_refund(job_id: str, _: dict = Depends(require_staff)):
         raise HTTPException(status_code=404, detail="Job not found")
     if job.get("refundStatus") != "due":
         raise HTTPException(status_code=400, detail="No refund is due for this job.")
-    await db.jobs.update_one(
-        {"id": job_id}, {"$set": {"refundStatus": "refunded", "refundedAt": now_iso()}}
-    )
-    return {"ok": True, "refundStatus": "refunded"}
+    update = {"refundStatus": "refunded", "refundedAt": now_iso(), "refundMethod": "manual"}
+    txn = await db.payment_transactions.find_one({"kind": "job", "jobId": job_id, "payment_status": "paid"})
+    if txn:
+        try:
+            pi = txn.get("paymentIntentId") or get_session_payment_intent(txn["session_id"])
+            if pi:
+                update["refundId"] = refund_payment_intent(pi)
+                update["refundMethod"] = "stripe"
+        except Exception as e:  # noqa: BLE001
+            logger.error("Stripe refund failed for job %s: %s", job_id, e)
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    return {"ok": True, "refundStatus": "refunded", "method": update["refundMethod"]}
 
 
 

@@ -61,6 +61,11 @@ export const deleteBlock = (token, id) =>
 export const driverRegister = (payload) => http.post("/drivers/register", payload).then((r) => r.data);
 export const driverLogin = (email, password) => http.post("/drivers/login", { email, password }).then((r) => r.data);
 export const driverMe = (token) => http.get("/drivers/me", authCfg(token)).then((r) => r.data);
+export const driverConnectStatus = (token) => http.get("/drivers/connect/status", authCfg(token)).then((r) => r.data);
+export const driverConnectOnboard = (token, originUrl) =>
+  http.post("/drivers/connect/onboard", { origin_url: originUrl }, authCfg(token)).then((r) => r.data);
+export const driverConnectLoginLink = (token) =>
+  http.post("/drivers/connect/login-link", {}, authCfg(token)).then((r) => r.data);
 export const uploadDriverDoc = (token, docType, file) => {
   const fd = new FormData();
   fd.append("docType", docType);

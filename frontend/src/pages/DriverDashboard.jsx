@@ -6,7 +6,7 @@ import {
   PoundSterling, Truck, Star, BadgeCheck, Phone, Mail, User, CheckCircle2, Send, Navigation, AlertTriangle,
 } from "lucide-react";
 import useSeo from "../hooks/useSeo";
-import { driverMe, fetchAvailableJobs, fetchMyJobs, fetchMyBids, submitBid, driverUpdateJobStatus, withdrawBid, updateJobLocation, raiseDriverDispute } from "../api";
+import { driverMe, fetchAvailableJobs, fetchMyJobs, fetchMyBids, submitBid, driverUpdateJobStatus, withdrawBid, updateJobLocation, raiseDriverDispute, driverConnectStatus, driverConnectOnboard, driverConnectLoginLink } from "../api";
 import { getDriverSession, clearDriverSession, BADGE_STYLES, JOB_STATUS, NEXT_DRIVER_STATUS, DRIVER_STATUS_LABEL } from "../marketplace";
 
 const STATUS = {
@@ -52,6 +52,65 @@ function BidForm({ job, token, onDone }) {
   );
 }
 
+function PayoutsCard({ token }) {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = useCallback(async () => {
+    try { setSt(await driverConnectStatus(token)); } catch { /* ignore */ }
+  }, [token]);
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const startOnboarding = async () => {
+    setBusy(true);
+    try {
+      const { url } = await driverConnectOnboard(token, window.location.origin);
+      window.location.href = url;
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Could not start payout setup.");
+      setBusy(false);
+    }
+  };
+  const openDashboard = async () => {
+    setBusy(true);
+    try { const { url } = await driverConnectLoginLink(token); window.open(url, "_blank"); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Could not open Stripe."); }
+    finally { setBusy(false); }
+  };
+
+  const enabled = st?.payoutsEnabled;
+  const pending = st?.connected && !st?.payoutsEnabled;
+  return (
+    <div className="mt-4 rounded-2xl border border-slate-100 bg-white shadow-card p-5" data-testid="payouts-card">
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div className="flex items-start gap-3">
+          <span className={`h-11 w-11 rounded-xl flex items-center justify-center ${enabled ? "bg-emerald-50" : "bg-sky"}`}>
+            <PoundSterling className={`h-5 w-5 ${enabled ? "text-emerald-600" : "text-brand"}`} />
+          </span>
+          <div>
+            <h3 className="font-heading font-bold text-navy">Payouts</h3>
+            {enabled ? (
+              <p className="text-sm text-emerald-700 font-medium" data-testid="payouts-status">Connected — you're paid automatically (95% of each job) when the customer confirms completion.</p>
+            ) : pending ? (
+              <p className="text-sm text-amber-700" data-testid="payouts-status">Stripe is verifying your details. Finish any remaining steps to enable payouts.</p>
+            ) : (
+              <p className="text-sm text-ink/60" data-testid="payouts-status">Set up payouts to receive 95% of each completed job directly to your bank — automatically.</p>
+            )}
+          </div>
+        </div>
+        {enabled ? (
+          <button onClick={openDashboard} disabled={busy} data-testid="payouts-dashboard-btn" className="inline-flex items-center gap-2 border border-slate-200 text-ink font-semibold px-4 py-2.5 rounded-lg hover:bg-slate-50 transition-colors">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <BadgeCheck className="h-4 w-4 text-emerald-600" />} Stripe dashboard
+          </button>
+        ) : (
+          <button onClick={startOnboarding} disabled={busy} data-testid="payouts-setup-btn" className="btn-shimmer inline-flex items-center gap-2 bg-brand hover:bg-navy text-white font-semibold px-4 py-2.5 rounded-lg transition-colors">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PoundSterling className="h-4 w-4" />} {pending ? "Continue payout setup" : "Set up payouts with Stripe"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function DriverDashboard() {
   useSeo("Driver Dashboard | StreamVans", "Your StreamVans driver dashboard.", "/driver/dashboard");
   const navigate = useNavigate();
@@ -88,6 +147,12 @@ export default function DriverDashboard() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("connect") === "done") {
+      toast.success("Payout setup updated — your status has been refreshed.");
+    }
+  }, []);
 
   const advance = async (job) => {
     const next = NEXT_DRIVER_STATUS[job.status];
@@ -183,6 +248,8 @@ export default function DriverDashboard() {
             </div>
           </div>
         )}
+
+        {driver.status === "verified" && <PayoutsCard token={session.token} />}
 
         <div className={`mt-7 rounded-2xl border p-5 flex items-start gap-3 ${s.cls}`} data-testid="driver-status-banner">
           <s.icon className="h-6 w-6 shrink-0" />
