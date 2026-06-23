@@ -1,0 +1,29 @@
+{
+  "summary": "Frontend-only verification of Driver Dashboard Payouts card (Stripe Connect onboarding redirect). All checks PASS.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_results": {
+    "driver_login": "PASS - driver1@test.com / Test1234 logged in and landed on /driver/dashboard",
+    "payouts_card_render": "PASS - data-testid='payouts-card' present on dashboard for verified driver",
+    "payouts_status_text": "PASS - data-testid='payouts-status' shows: 'Set up payouts to receive 95% of each completed job directly to your bank — automatically.'",
+    "payouts_setup_btn": "PASS - data-testid='payouts-setup-btn' label is 'Set up payouts with Stripe'",
+    "onboard_api_call": "PASS - POST /api/drivers/connect/onboard returned HTTP 200",
+    "stripe_redirect": "PASS - browser navigated to https://connect.stripe.com/setup/e/acct_1TlTmGHHmqRhdUax/ztvDoKqNTcco",
+    "console_errors": "PASS - no console errors observed"
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped per request)", "frontend": "100%"},
+  "test_credentials": "driver1@test.com / Test1234 (status=verified)",
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Stripe Connect onboarding flow front-end is wired correctly. Click on payouts-setup-btn calls POST /api/drivers/connect/onboard (returns {url}) and redirects via window.location.href to a real connect.stripe.com URL. The hosted Stripe form is external and cannot be auto-completed (OTP). Do not attempt to complete it.",
+  "rca of the issue": "N/A — no issues found"
+}
