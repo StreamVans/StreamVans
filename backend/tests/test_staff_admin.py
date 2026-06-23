@@ -4,8 +4,10 @@ import pytest
 import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://pro-website-design-1.preview.emergentagent.com").rstrip("/")
-STAFF_EMAIL = "staff@streamvans.com"
-STAFF_PASSWORD = "StreamVans2026!"
+STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
+STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD")
+if not STAFF_PASSWORD:
+    raise RuntimeError("STAFF_PASSWORD missing from environment")
 
 
 @pytest.fixture(scope="module")

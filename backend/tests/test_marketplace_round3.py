@@ -61,12 +61,28 @@ def _post_job(email=None):
 
 
 def _finalize(job_id):
-    """Simulate paid Stripe webhook for the latest payment txn on a job."""
+    """Simulate paid Stripe webhook for the latest payment txn on a job.
+
+    Uses a fresh Motor client created inside the coroutine so its futures bind to
+    this run's event loop (avoids 'attached to a different loop' when other async
+    tests have already created/closed loops earlier in the suite).
+    """
+    import server
+    from motor.motor_asyncio import AsyncIOMotorClient
+
     async def _run():
-        import server
-        txn = await server.db.payment_transactions.find_one({"jobId": job_id}, sort=[("createdAt", -1)])
-        await server._finalize_job_payment(txn)
-    asyncio.new_event_loop().run_until_complete(_run())
+        client = AsyncIOMotorClient(os.environ["MONGO_URL"])
+        db = client[os.environ["DB_NAME"]]
+        old_db = server.db
+        server.db = db
+        try:
+            txn = await db.payment_transactions.find_one({"jobId": job_id}, sort=[("createdAt", -1)])
+            await server._finalize_job_payment(txn)
+        finally:
+            server.db = old_db
+            client.close()
+
+    asyncio.run(_run())
 
 
 def _bid_and_accept_pay(job, dtoken, stoken, amount=180):
