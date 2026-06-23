@@ -18,6 +18,30 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-23 (fork) — Stripe Connect full-escrow auto-payouts (P1)
+- Replaced the expired `sk_live_` key with the user's `sk_test_` key (also fixed existing checkout 500s).
+- **New `backend/connect.py`** (raw Stripe SDK 14.4.1 — emergentintegrations only covers Checkout):
+  Express account creation, account onboarding links, login links, account status, transfers, refunds.
+- **Driver onboarding endpoints**: POST /api/drivers/connect/onboard (creates/reuses Express acct +
+  returns onboarding URL), GET /api/drivers/connect/status (live retrieve + caches payoutsEnabled),
+  POST /api/drivers/connect/login-link. driver_public now returns stripeConnected/payoutsEnabled/detailsSubmitted.
+- **Escrow model = separate charges & transfers**: customer pays full amount to platform on accept-bid
+  (existing Checkout); on customer confirm-complete the platform auto-transfers 95% to the driver's
+  connected account (`stripe.Transfer.create`) and keeps 5%. Falls back to payoutStatus 'due' (manual
+  admin payout) when the driver isn't payouts-enabled. Admin payout & refund endpoints now do real
+  Stripe transfers/refunds with a manual fallback.
+- **Frontend**: Driver Dashboard 'Payouts' card (data-testid payouts-card) — Set up payouts / Continue
+  setup / Connected states + Stripe Express dashboard link; api.js helpers added; return-from-onboarding toast.
+- Verification: onboarding creates a real Express acct + URL (verified); status live-retrieve works;
+  auto-payout correctly calls Stripe /v1/transfers (rejected only by insufficient_capabilities until the
+  driver finishes onboarding — proves wiring); fallback→'due' and admin manual payout verified; backend
+  suite 63 pass (was 57); frontend Payouts card 100% (iteration_12.json — redirects to connect.stripe.com).
+- ⚠️ REQUIRES: Stripe Connect enabled on the account (done by user). LIVE happy-path (driver completes
+  Express onboarding in browser → real escrow payment → successful 95% transfer) needs a manual browser
+  walkthrough — Stripe's hosted onboarding/Checkout pages (OTP, card entry) can't be tool-automated.
+- KNOWN: test_marketplace_round3 TestActiveJobFlows shows 4 class-fixture ordering errors in the full
+  suite but passes standalone (pre-existing, unrelated to Connect).
+
 ### 2026-06-21 (fork) — LD removals labour charge + strict contact validation
 - **£100 "Loading & offloading labour"** added to both long-distance removal packages
   (rem-ld-transit, rem-ld-luton) — mirrored in frontend (mock.js `pricePerMile` + `labour:100`)
