@@ -12,7 +12,7 @@ load_dotenv(ROOT_DIR / ".env")
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import logging
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 from typing import List, Optional, Dict, Any
 import re
 import uuid
@@ -86,6 +86,27 @@ class QuoteInput(BaseModel):
     fields: Dict[str, Any] = Field(default_factory=dict)
 
 
+_UK_PHONE_RE = re.compile(r"^0\d{9,10}$")
+_UK_POSTCODE_RE = re.compile(r"^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$")
+
+
+def _validate_uk_phone(v: str) -> str:
+    d = re.sub(r"[\s()\-.]", "", v or "")
+    if d.startswith("+44"):
+        d = "0" + d[3:]
+    elif d.startswith("0044"):
+        d = "0" + d[4:]
+    if not _UK_PHONE_RE.match(d):
+        raise ValueError("Invalid UK phone number")
+    return v
+
+
+def _validate_uk_postcode_optional(v: str) -> str:
+    if v and not _UK_POSTCODE_RE.match((v or "").strip().upper()):
+        raise ValueError("Invalid UK postcode")
+    return v
+
+
 class BookingInput(BaseModel):
     customerName: str
     email: EmailStr
@@ -104,6 +125,8 @@ class BookingInput(BaseModel):
     privacyAccepted: bool = False
     insuranceAccepted: bool = False
     accuracyAccepted: bool = False
+
+    _v_phone = field_validator("phone")(_validate_uk_phone)
 
 
 class StatusUpdate(BaseModel):
@@ -150,6 +173,10 @@ class QuoteRequestInput(BaseModel):
     date: str = ""
     description: str = ""
 
+    _v_phone = field_validator("phone")(_validate_uk_phone)
+    _v_pickup = field_validator("pickupPostcode")(_validate_uk_postcode_optional)
+    _v_delivery = field_validator("deliveryPostcode")(_validate_uk_postcode_optional)
+
 
 # ---------------- Marketplace models ----------------
 class DriverRegisterInput(BaseModel):
@@ -167,6 +194,8 @@ class DriverRegisterInput(BaseModel):
     yearsExperience: str = ""
     servicesOffered: str = ""
     about: str = ""
+
+    _v_phone = field_validator("phone")(_validate_uk_phone)
 
 
 class DriverLoginInput(BaseModel):
@@ -190,6 +219,8 @@ class JobPostInput(BaseModel):
     customerPhone: str
     photoFileIds: List[str] = []
     originUrl: str = ""
+
+    _v_phone = field_validator("customerPhone")(_validate_uk_phone)
 
 
 class DriverStatusInput(BaseModel):

@@ -7,9 +7,11 @@ import { CATEGORIES, getPackages, findPackage, computeQuote, VAT_RATE, gbp } fro
 import DynamicFields from "./booking/DynamicFields";
 import { buildFields } from "./booking/bookingHelpers";
 import VehiclePreview from "./common/VehiclePreview";
+import { isValidEmail, isValidUKPhone, isValidUKPostcode, sanitizeEmail, sanitizePhone, sanitizePostcode } from "../lib/validators";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const inputCls = "rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-bright focus:ring-2 focus:ring-bright/20 transition-shadow";
+const errCls = "rounded-lg border border-red-400 bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-red-500 focus:ring-2 focus:ring-red-400/20 transition-shadow";
 
 const firstPkgId = (cat) => getPackages(cat)[0]?.id || "";
 const EMPTY = {
@@ -34,6 +36,10 @@ export default function QuoteForm({ compact = false }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!isValidEmail(form.email)) { toast.error("Please enter a valid email address (e.g. name@email.com)."); return; }
+    if (!isValidUKPhone(form.phone)) { toast.error("Please enter a valid UK phone number (e.g. 07123 456789)."); return; }
+    if (form.pickupPostcode && !isValidUKPostcode(form.pickupPostcode)) { toast.error("Please enter a valid UK pickup postcode (e.g. DD1 1AA)."); return; }
+    if (form.deliveryPostcode && !isValidUKPostcode(form.deliveryPostcode)) { toast.error("Please enter a valid UK delivery postcode (e.g. EH1 1AA)."); return; }
     setSending(true);
     const estimate = pkg
       ? [
@@ -124,11 +130,19 @@ export default function QuoteForm({ compact = false }) {
       {/* Contact details */}
       <div className="mt-5 grid sm:grid-cols-2 gap-4">
         <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Full Name<input required data-testid="quote-name" className={inputCls} placeholder="Your name" value={form.name} onChange={(e) => set("name", e.target.value)} /></label>
-        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Email<input required type="email" data-testid="quote-email" className={inputCls} placeholder="you@email.com" value={form.email} onChange={(e) => set("email", e.target.value)} /></label>
-        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Phone<input required data-testid="quote-phone" className={inputCls} placeholder="+44..." value={form.phone} onChange={(e) => set("phone", e.target.value)} /></label>
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Email<input required type="email" data-testid="quote-email" className={form.email && !isValidEmail(form.email) ? errCls : inputCls} placeholder="you@email.com" value={form.email} onChange={(e) => set("email", sanitizeEmail(e.target.value))} />
+          {form.email && !isValidEmail(form.email) && <span data-testid="quote-email-error" className="text-xs text-red-500">Enter a valid email address.</span>}
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Phone<input required inputMode="tel" data-testid="quote-phone" className={form.phone && !isValidUKPhone(form.phone) ? errCls : inputCls} placeholder="07123 456789" value={form.phone} onChange={(e) => set("phone", sanitizePhone(e.target.value))} />
+          {form.phone && !isValidUKPhone(form.phone) && <span data-testid="quote-phone-error" className="text-xs text-red-500">Enter a valid UK phone number.</span>}
+        </label>
         <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Preferred Date<input type="date" data-testid="quote-date" className={inputCls} value={form.date} onChange={(e) => set("date", e.target.value)} /></label>
-        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Pickup Postcode<input className={inputCls} placeholder="e.g. DD1 1AA" value={form.pickupPostcode} onChange={(e) => set("pickupPostcode", e.target.value)} /></label>
-        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Delivery Postcode<input className={inputCls} placeholder="e.g. EH1 1AA" value={form.deliveryPostcode} onChange={(e) => set("deliveryPostcode", e.target.value)} /></label>
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Pickup Postcode<input data-testid="quote-pickup-postcode" className={form.pickupPostcode && !isValidUKPostcode(form.pickupPostcode) ? errCls : inputCls} placeholder="e.g. DD1 1AA" value={form.pickupPostcode} onChange={(e) => set("pickupPostcode", sanitizePostcode(e.target.value))} />
+          {form.pickupPostcode && !isValidUKPostcode(form.pickupPostcode) && <span data-testid="quote-pickup-error" className="text-xs text-red-500">Enter a valid UK postcode.</span>}
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">Delivery Postcode<input data-testid="quote-delivery-postcode" className={form.deliveryPostcode && !isValidUKPostcode(form.deliveryPostcode) ? errCls : inputCls} placeholder="e.g. EH1 1AA" value={form.deliveryPostcode} onChange={(e) => set("deliveryPostcode", sanitizePostcode(e.target.value))} />
+          {form.deliveryPostcode && !isValidUKPostcode(form.deliveryPostcode) && <span data-testid="quote-delivery-error" className="text-xs text-red-500">Enter a valid UK postcode.</span>}
+        </label>
       </div>
       <label className="flex flex-col gap-1.5 text-sm font-medium text-ink mt-4">Description<textarea rows={compact ? 2 : 3} className={inputCls} placeholder="Tell us what you need moving / transporting..." value={form.description} onChange={(e) => set("description", e.target.value)} /></label>
 

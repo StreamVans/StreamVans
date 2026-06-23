@@ -48,8 +48,8 @@ PACKAGES = {
         {"id": "rem-3man", "name": "3 Men + Luton Van (Tail Lift)", "resource": "rem-luton", "type": "hourly", "hourly": 75, "minHours": 3},
         {"id": "rem-fixed-transit", "name": "Local Fixed \u2014 Transit (\u22642 hrs)", "resource": "rem-transit", "type": "fixed", "fixed": 165},
         {"id": "rem-fixed-luton", "name": "Local Fixed \u2014 Luton (\u22643 hrs)", "resource": "rem-luton", "type": "fixed", "fixed": 245},
-        {"id": "rem-ld-transit", "name": "Long Distance \u2014 Transit", "resource": "rem-transit", "type": "perMile", "perMile": 1.45, "minCharge": 180},
-        {"id": "rem-ld-luton", "name": "Long Distance \u2014 Luton", "resource": "rem-luton", "type": "perMile", "perMile": 1.70, "minCharge": 250},
+        {"id": "rem-ld-transit", "name": "Long Distance \u2014 Transit", "resource": "rem-transit", "type": "perMile", "perMile": 1.45, "minCharge": 180, "labour": 100},
+        {"id": "rem-ld-luton", "name": "Long Distance \u2014 Luton", "resource": "rem-luton", "type": "perMile", "perMile": 1.70, "minCharge": 250, "labour": 100},
     ],
     "Logistics": [
         {"id": "log-courier-transit", "name": "One-Off Courier \u2014 Transit", "resource": "log-transit", "type": "perMile", "perMile": 1.30, "minCharge": 95},
@@ -115,7 +115,10 @@ def _price_per_mile(pkg: Pkg, f: Fields) -> LineItems:
     min_charge = pkg.get("minCharge", 0)
     charged = max(calc, min_charge)
     suffix = f" (min \u00a3{min_charge})" if calc < min_charge else ""
-    return [{"label": f"{pkg['name']} \u2014 {miles} mi \u00d7 \u00a3{pkg['perMile']}{suffix}", "amount": charged}]
+    items = [{"label": f"{pkg['name']} \u2014 {miles} mi \u00d7 \u00a3{pkg['perMile']}{suffix}", "amount": charged}]
+    if pkg.get("labour"):
+        items.append({"label": "Loading & offloading labour", "amount": pkg["labour"]})
+    return items
 
 
 def _price_per_mile_drops(pkg: Pkg, f: Fields) -> LineItems:

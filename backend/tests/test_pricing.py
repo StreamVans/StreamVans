@@ -16,17 +16,17 @@ def test_none_package():
 
 
 def test_hourly_with_stairs():
-    # rem-1man: £50/hr, min 2 hrs. 3 hrs + 1 flight (£25)
+    # rem-1man: £35/hr, min 2 hrs. 3 hrs (£105) + 1 flight (£25) = 130
     r = q("Removals", "rem-1man", hours=3, stairs=1)
-    assert r["subtotal"] == 175.0
-    assert r["vat"] == 35.0
-    assert r["total"] == 210.0
+    assert r["subtotal"] == 130.0
+    assert r["vat"] == 26.0
+    assert r["total"] == 156.0
     assert len(r["breakdown"]) == 2
 
 
 def test_hourly_enforces_min_hours():
-    r = q("Removals", "rem-1man", hours=1)  # below min 2 -> charged 2
-    assert r["subtotal"] == 100.0
+    r = q("Removals", "rem-1man", hours=1)  # below min 2 -> charged 2 x £35
+    assert r["subtotal"] == 70.0
 
 
 def test_rental_daily_with_waiver_and_miles():
@@ -37,9 +37,9 @@ def test_rental_daily_with_waiver_and_miles():
 
 
 def test_rental_weekly_waiver_days():
-    # Weekly waiver days = qty*7. rent-transit Weekly £425 x1 = 425; waiver 12*7 = 84
+    # Weekly waiver days = qty*7. rent-transit Weekly £213 x1 = 213; waiver 12*7 = 84
     r = q("Vehicle Rental", "rent-transit", rentalPeriod="Weekly", quantity=1, excessWaiver=True)
-    assert r["subtotal"] == 509.0
+    assert r["subtotal"] == 297.0
 
 
 def test_fixed():
@@ -48,16 +48,18 @@ def test_fixed():
 
 
 def test_per_mile_applies_min_charge():
-    # rem-ld-transit £1.45/mi, min £180. 100 mi = 145 -> charged 180
+    # rem-ld-transit £1.45/mi, min £180. 100 mi = 145 -> charged 180 + £100 labour = 280
     r = q("Removals", "rem-ld-transit", miles=100)
-    assert r["subtotal"] == 180.0
+    assert r["subtotal"] == 280.0
     assert "(min" in r["breakdown"][0]["label"]
+    assert r["breakdown"][1]["label"] == "Loading & offloading labour"
+    assert r["breakdown"][1]["amount"] == 100
 
 
 def test_per_mile_above_min():
-    # 200 mi x 1.45 = 290 (> 180)
+    # 200 mi x 1.45 = 290 (> 180) + £100 labour = 390
     r = q("Removals", "rem-ld-transit", miles=200)
-    assert r["subtotal"] == 290.0
+    assert r["subtotal"] == 390.0
 
 
 def test_per_mile_drops():

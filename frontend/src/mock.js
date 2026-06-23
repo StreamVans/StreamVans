@@ -91,9 +91,9 @@ export const PACKAGES = {
     { id: "rem-fixed-luton", name: "Local Fixed — Luton (≤3 hrs)", resource: "rem-luton", type: "fixed",
       fixed: 245, best: "Single pickup & drop-off within 20 miles" },
     { id: "rem-ld-transit", name: "Long Distance — Transit", resource: "rem-transit", type: "perMile",
-      perMile: 1.45, minCharge: 180, best: "Long-distance removals" },
+      perMile: 1.45, minCharge: 180, labour: 100, best: "Long-distance removals" },
     { id: "rem-ld-luton", name: "Long Distance — Luton", resource: "rem-luton", type: "perMile",
-      perMile: 1.70, minCharge: 250, best: "Long-distance removals" },
+      perMile: 1.70, minCharge: 250, labour: 100, best: "Long-distance removals" },
   ],
   "Logistics": [
     { id: "log-courier-transit", name: "One-Off Courier — Transit", resource: "log-transit", type: "perMile",
@@ -238,7 +238,9 @@ function pricePerMile(pkg, f) {
   const minCharge = pkg.minCharge || 0;
   const charged = Math.max(calc, minCharge);
   const suffix = calc < minCharge ? ` (min £${pkg.minCharge})` : "";
-  return [{ label: `${pkg.name} — ${miles} mi × £${pkg.perMile}${suffix}`, amount: charged }];
+  const items = [{ label: `${pkg.name} — ${miles} mi × £${pkg.perMile}${suffix}`, amount: charged }];
+  if (pkg.labour) items.push({ label: "Loading & offloading labour", amount: pkg.labour });
+  return items;
 }
 
 function pricePerMileDrops(pkg, f) {

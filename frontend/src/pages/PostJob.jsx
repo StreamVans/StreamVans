@@ -5,8 +5,10 @@ import { Send, Loader2, CheckCircle2, Upload, X, ShieldCheck, Truck, FileText, A
 import useSeo from "../hooks/useSeo";
 import { postJob, uploadJobPhoto } from "../api";
 import { JOB_TYPES, PRIVACY_NOTICE } from "../marketplace";
+import { isValidEmail, isValidUKPhone, sanitizeEmail, sanitizePhone } from "../lib/validators";
 
 const inputCls = "rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-bright focus:ring-2 focus:ring-bright/20 w-full";
+const errCls = "rounded-lg border border-red-400 bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-red-500 focus:ring-2 focus:ring-red-400/20 w-full";
 
 export default function PostJob() {
   useSeo("Post Your Removal, Logistics or Vehicle Transport Job", "Post a job and receive bids from verified StreamVans drivers and transport partners.", "/post-job");
@@ -29,6 +31,8 @@ export default function PostJob() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!isValidEmail(form.customerEmail)) { toast.error("Please enter a valid email address (e.g. name@email.com)."); return; }
+    if (!isValidUKPhone(form.customerPhone)) { toast.error("Please enter a valid UK phone number (e.g. 07123 456789)."); return; }
     setBusy(true);
     try {
       const fileIds = [];
@@ -115,8 +119,12 @@ export default function PostJob() {
           <p className="text-xs text-ink/50 mt-1 mb-3">Kept private — only shared with a driver after you pay a booking deposit.</p>
           <div className="grid sm:grid-cols-3 gap-4">
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Name<input required data-testid="job-name" className={inputCls} value={form.customerName} onChange={(e) => set("customerName", e.target.value)} /></label>
-            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Email<input required type="email" data-testid="job-email" className={inputCls} value={form.customerEmail} onChange={(e) => set("customerEmail", e.target.value)} /></label>
-            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Phone<input required data-testid="job-phone" className={inputCls} value={form.customerPhone} onChange={(e) => set("customerPhone", e.target.value)} /></label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Email<input required type="email" data-testid="job-email" className={form.customerEmail && !isValidEmail(form.customerEmail) ? errCls : inputCls} value={form.customerEmail} onChange={(e) => set("customerEmail", sanitizeEmail(e.target.value))} />
+              {form.customerEmail && !isValidEmail(form.customerEmail) && <span data-testid="job-email-error" className="text-xs text-red-500">Enter a valid email address.</span>}
+            </label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Phone<input required inputMode="tel" data-testid="job-phone" className={form.customerPhone && !isValidUKPhone(form.customerPhone) ? errCls : inputCls} value={form.customerPhone} onChange={(e) => set("customerPhone", sanitizePhone(e.target.value))} />
+              {form.customerPhone && !isValidUKPhone(form.customerPhone) && <span data-testid="job-phone-error" className="text-xs text-red-500">Enter a valid UK phone number.</span>}
+            </label>
           </div>
         </fieldset>
 

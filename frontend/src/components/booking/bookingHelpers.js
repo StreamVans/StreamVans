@@ -1,4 +1,5 @@
 import { BRAND, gbp } from "../../mock";
+import { isValidEmail, isValidUKPhone } from "../../lib/validators";
 
 // Collect the dynamic pricing fields from form state into the API payload shape.
 export const buildFields = (form) => ({
@@ -13,7 +14,7 @@ export const validateStep = (step, { pkg, form, avail }) => {
     case 1: return !!pkg;
     case 2: return !!form.pickup.trim();
     case 3: return !!form.bookingDate && (!avail || avail.free);
-    case 4: return !!(form.customerName.trim() && form.email.trim() && form.phone.trim());
+    case 4: return !!(form.customerName.trim() && isValidEmail(form.email) && isValidUKPhone(form.phone));
     case 6: return form.termsAccepted && form.privacyAccepted && form.insuranceAccepted && form.accuracyAccepted;
     default: return true;
   }
@@ -24,7 +25,11 @@ export const stepError = (step, form) => {
     case 1: return "Please select a service package.";
     case 2: return "Please enter the pickup / start address.";
     case 3: return form.bookingDate ? "That slot isn't available — pick another date/slot." : "Please choose a booking date.";
-    case 4: return "Please enter your name, email and phone number.";
+    case 4:
+      if (!form.customerName.trim()) return "Please enter your full name.";
+      if (!isValidEmail(form.email)) return "Please enter a valid email address (e.g. name@email.com).";
+      if (!isValidUKPhone(form.phone)) return "Please enter a valid UK phone number (e.g. 07123 456789).";
+      return "Please enter your name, email and phone number.";
     case 6: return "Please accept all policies and agreements to continue.";
     default: return "Please complete this step.";
   }

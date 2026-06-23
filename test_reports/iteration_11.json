@@ -1,0 +1,51 @@
+{
+  "summary": "Verified the new £100 'Loading & offloading labour' line on long-distance removal packages and the strict UK email/phone/postcode validation across QuoteForm, BookingWizard step 4, and PostJob contact section. All assertions passed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "POSITIVE: validators.js cleanly centralises email/phone/postcode rules and sanitizers — reused by QuoteForm, StepCustomer, PostJob, bookingHelpers. Good DRY.",
+    "POSITIVE: mock.js pricePerMile correctly gates labour line on pkg.labour, only the two LD packages (rem-ld-transit £100, rem-ld-luton £100) carry it; non-LD packages cleanly omit the line.",
+    "Minor: in PostJob.jsx the inputCls/errCls duplicate styles with QuoteForm.jsx — could be moved to a shared module to keep red/blue states consistent if branding changes.",
+    "Minor: sanitizePhone allows '+' and '-' but isValidUKPhone normalises only spaces, dashes, brackets, dots — typing a leading '+44' works and is allowed; behaviour matches spec.",
+    "Minor: postcode sanitizer slices to 8 chars — edge cases like 'GIR 0AA' or longer formatted entries are fine for UK but trailing spaces compressed."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "skipped (per request)", "frontend": "100%"},
+  "test_credentials": "Not required — all three flows are public.",
+  "seed_data_creation": "None.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Booking wizard live tested end-to-end through step 4 -> 5 advancement. Used pickup '10 Test Street, Dundee DD1 1AA', date 2026-06-15, package default (Vehicle Rental Manual Car). Step 4 selectors: booking-name, booking-email, booking-phone, booking-email-error, booking-phone-error, booking-next-btn. Quote labour verified £100 on rem-ld-transit (£180 min + £100 = £280 subtotal, £336 total) and rem-ld-luton (£250 min + £100 = £350 subtotal, £420 total). Non-LD removals & Vehicle Rental confirmed to NOT show labour line. Post-job validation gate works; actual API submit not tested to avoid the known expired Stripe key path (out of scope).",
+  "rca of the issue": "No issues found — all validation gates and pricing labour additions behave as specified.",
+  "tests_executed": {
+    "quote_form_labour_long_distance_transit": "PASS",
+    "quote_form_labour_long_distance_luton": "PASS",
+    "quote_form_no_labour_vehicle_rental": "PASS",
+    "quote_form_no_labour_local_removals_1man": "PASS",
+    "quote_form_invalid_email_error": "PASS",
+    "quote_form_invalid_phone_error": "PASS",
+    "quote_form_phone_letters_stripped": "PASS",
+    "quote_form_invalid_postcode_errors": "PASS",
+    "quote_form_postcode_symbols_stripped_uppercased": "PASS",
+    "quote_form_invalid_submit_blocked": "PASS",
+    "quote_form_valid_submit_done_screen": "PASS",
+    "booking_step4_invalid_email_error": "PASS",
+    "booking_step4_invalid_phone_error": "PASS",
+    "booking_step4_blocks_advance_on_invalid": "PASS",
+    "booking_step4_advances_on_valid_to_step5": "PASS",
+    "post_job_invalid_email_error": "PASS",
+    "post_job_invalid_phone_error": "PASS",
+    "post_job_phone_letters_stripped": "PASS",
+    "post_job_invalid_submit_blocked": "PASS",
+    "post_job_errors_clear_on_valid": "PASS"
+  }
+}
