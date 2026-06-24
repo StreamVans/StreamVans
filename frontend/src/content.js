@@ -115,7 +115,7 @@ export const SERVICES = [
       { title: "Student Moves", desc: "Affordable, fast moves for university and college students." },
       { title: "Furniture Transport", desc: "Single items, marketplace pickups and large furniture delivered safely." },
     ],
-    priceHint: "From \u00a350/hour or \u00a3165 local fixed price",
+    priceHint: "From \u00a335/hour",
   },
   {
     slug: "single-item",

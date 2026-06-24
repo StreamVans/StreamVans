@@ -25,8 +25,8 @@ def test_hourly_with_stairs():
 
 
 def test_hourly_enforces_min_hours():
-    r = q("Removals", "rem-1man", hours=1)  # below min 2 -> charged 2 x £35
-    assert r["subtotal"] == 70.0
+    r = q("Removals", "rem-1man", hours=0)  # below min 1 -> charged 1 x £35
+    assert r["subtotal"] == 35.0
 
 
 def test_rental_daily_with_waiver_and_miles():
@@ -40,11 +40,6 @@ def test_rental_weekly_waiver_days():
     # Weekly waiver days = qty*7. rent-transit Weekly £213 x1 = 213; waiver 12*7 = 84
     r = q("Vehicle Rental", "rent-transit", rentalPeriod="Weekly", quantity=1, excessWaiver=True)
     assert r["subtotal"] == 297.0
-
-
-def test_fixed():
-    r = q("Removals", "rem-fixed-transit")
-    assert r["subtotal"] == 165.0
 
 
 def test_per_mile_applies_min_charge():
