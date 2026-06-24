@@ -38,8 +38,9 @@ const NAV = [
   {
     label: "Business",
     items: [
+      { label: "Business Contracts", to: "/business-contracts" },
       { label: "Contract Logistics", to: "/business" },
-      { label: "Fleet Solutions", to: "/business" },
+      { label: "Fleet Owners / Investors", to: "/fleet-owners" },
       { label: "Corporate Accounts", to: "/business" },
     ],
   },

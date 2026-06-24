@@ -12,6 +12,9 @@ export const fetchQuote = (category, packageId, fields) =>
 export const fetchAvailability = (date) =>
   http.get("/availability", { params: { date } }).then((r) => r.data);
 
+export const requestQuote = (payload) =>
+  http.post("/quote-request", payload).then((r) => r.data);
+
 export const createBooking = (payload) =>
   http.post("/bookings", payload).then((r) => r.data);
 

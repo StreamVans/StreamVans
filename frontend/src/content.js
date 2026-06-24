@@ -219,6 +219,13 @@ export const AREA_PAGES = [
   { slug: "inverness", name: "Inverness", blurb: "Long-distance removals, logistics and vehicle transport to and from Inverness and the Highlands." },
   { slug: "falkirk", name: "Falkirk", blurb: "House removals, deliveries and van hire across Falkirk, Grangemouth and the Forth Valley." },
   { slug: "kirkcaldy", name: "Kirkcaldy", blurb: "Removals, student moves and single-item deliveries across Kirkcaldy and central Fife." },
+  { slug: "st-andrews", name: "St Andrews", blurb: "Student moves, golf-season deliveries and home removals across St Andrews and the Fife coast." },
+  { slug: "manchester", name: "Manchester", blurb: "Long-distance removals and student moves to and from Manchester and the north-west." },
+  { slug: "birmingham", name: "Birmingham", blurb: "Home removals, student moves and deliveries across Birmingham and the West Midlands." },
+  { slug: "london", name: "London", blurb: "Scotland-to-London long-distance removals with ULEZ-compliant, fully insured crews." },
+  { slug: "glasgow-student-removals", name: "Glasgow Student Removals", blurb: "Affordable 1/2/3-man student moves across Glasgow's university belt." },
+  { slug: "dundee-student-removals", name: "Dundee Student Removals", blurb: "Cheap, fast student removals for Dundee & Abertay students." },
+  { slug: "scotland-to-england-removals", name: "Scotland \u2192 England Removals", blurb: "Fixed per-mile long-distance removals between Scotland and England." },
 ];
 
 export const findArea = (slug) => AREA_PAGES.find((a) => a.slug === slug);

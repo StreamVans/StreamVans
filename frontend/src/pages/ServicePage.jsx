@@ -1,10 +1,41 @@
 import { useParams, Link, Navigate } from "react-router-dom";
-import { Check, ArrowRight, Phone, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { Check, ArrowRight, Phone, ShieldCheck, ChevronDown } from "lucide-react";
 import useReveal from "../hooks/useReveal";
 import useSeo from "../hooks/useSeo";
 import { findService } from "../content";
 import { BUSINESS_INFO } from "../content";
+import { getServiceFaqs } from "../seoData";
 import QuoteForm from "../components/QuoteForm";
+
+function ServiceFaqs({ slug, name }) {
+  const faqs = getServiceFaqs(slug);
+  const [open, setOpen] = useState(0);
+  const jsonLd = {
+    "@context": "https://schema.org", "@type": "FAQPage",
+    mainEntity: faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+  };
+  return (
+    <section className="py-16 sm:py-20 bg-slate-50" data-testid="service-faqs">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6">
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+        <p className="text-bright font-semibold uppercase tracking-wider text-sm text-center">FAQs</p>
+        <h2 className="mt-2 font-heading font-extrabold text-2xl sm:text-3xl text-navy text-center">{name} — frequently asked questions</h2>
+        <div className="mt-10 space-y-3">
+          {faqs.map((f, i) => (
+            <div key={i} className="bg-white rounded-xl border border-slate-100 shadow-card overflow-hidden" data-testid={`faq-${i}`}>
+              <button onClick={() => setOpen(open === i ? -1 : i)} data-testid={`faq-q-${i}`} className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left">
+                <span className="font-semibold text-navy text-sm sm:text-base">{f.q}</span>
+                <ChevronDown className={`h-5 w-5 text-brand shrink-0 transition-transform ${open === i ? "rotate-180" : ""}`} />
+              </button>
+              {open === i && <p className="px-5 pb-4 -mt-1 text-sm text-ink/70" data-testid={`faq-a-${i}`}>{f.a}</p>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export default function ServicePage({ slug: slugProp }) {
   const params = useParams();
@@ -58,6 +89,8 @@ export default function ServicePage({ slug: slugProp }) {
           </aside>
         </div>
       </section>
+
+      <ServiceFaqs slug={slug} name={service.nav} />
     </>
   );
 }

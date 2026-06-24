@@ -3,6 +3,7 @@ import { MapPin, ArrowRight, Check, Phone } from "lucide-react";
 import useReveal from "../hooks/useReveal";
 import useSeo from "../hooks/useSeo";
 import { AREA_PAGES, findArea, SERVICES, BUSINESS_INFO } from "../content";
+import { AREA_DETAILS } from "../seoData";
 import { BRAND } from "../mock";
 import SectionHeading from "../components/common/SectionHeading";
 
@@ -35,7 +36,8 @@ export function AreasIndex() {
 export function AreaDetail() {
   const { slug } = useParams();
   const area = findArea(slug);
-  useSeo(area ? `Removals, Van Hire & Logistics ${area.name} | StreamVans Ltd` : "", area ? `Professional removals, van hire, logistics and vehicle transport in ${area.name}. Affordable, insured and reliable — book online with StreamVans Ltd.` : "", `/areas/${slug}`);
+  const detail = AREA_DETAILS[slug];
+  useSeo(area ? `Removals, Van Hire & Logistics ${area.name} | StreamVans Ltd` : "", area ? `Professional removals, van hire, logistics and vehicle transport in ${area.name}. ${detail ? detail.intro.slice(0, 110) : "Affordable, insured and reliable — book online with StreamVans Ltd."}` : "", `/areas/${slug}`);
   useReveal([slug]);
   if (!area) return <Navigate to="/areas" replace />;
   return (
@@ -43,10 +45,34 @@ export function AreaDetail() {
       <section className="hero-gradient pt-36 pb-16 sm:pt-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 text-white">
           <nav className="text-xs text-white/70 mb-3"><Link to="/areas" className="hover:text-sky">Areas</Link> / <span className="text-white">{area.name}</span></nav>
-          <h1 className="font-heading font-extrabold text-3xl sm:text-5xl">Removals &amp; Transport in {area.name}</h1>
-          <p className="mt-4 text-white/85 max-w-2xl">{area.blurb}</p>
+          <h1 className="font-heading font-extrabold text-3xl sm:text-5xl">{detail?.label || `Removals & Transport in ${area.name}`}</h1>
+          <p className="mt-4 text-white/85 max-w-2xl">{detail?.intro || area.blurb}</p>
         </div>
       </section>
+      {detail && (
+        <section className="py-14 bg-slate-50" data-testid="area-local-knowledge">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 grid md:grid-cols-2 lg:grid-cols-4 gap-5">
+            {detail.universities?.length > 0 && (
+              <div className="reveal bg-white rounded-2xl border border-slate-100 shadow-card p-5">
+                <h3 className="font-heading font-bold text-navy text-sm uppercase tracking-wide">Universities</h3>
+                <ul className="mt-3 space-y-1.5">{detail.universities.map((u) => (<li key={u} className="flex items-start gap-2 text-sm text-ink/70"><Check className="h-4 w-4 text-bright shrink-0 mt-0.5" /> {u}</li>))}</ul>
+              </div>
+            )}
+            <div className="reveal bg-white rounded-2xl border border-slate-100 shadow-card p-5">
+              <h3 className="font-heading font-bold text-navy text-sm uppercase tracking-wide">Areas we cover</h3>
+              <ul className="mt-3 space-y-1.5">{detail.neighbourhoods.map((n) => (<li key={n} className="flex items-start gap-2 text-sm text-ink/70"><MapPin className="h-4 w-4 text-bright shrink-0 mt-0.5" /> {n}</li>))}</ul>
+            </div>
+            <div className="reveal bg-white rounded-2xl border border-slate-100 shadow-card p-5">
+              <h3 className="font-heading font-bold text-navy text-sm uppercase tracking-wide">Parking & access</h3>
+              <p className="mt-3 text-sm text-ink/70">{detail.access}</p>
+            </div>
+            <div className="reveal bg-white rounded-2xl border border-slate-100 shadow-card p-5">
+              <h3 className="font-heading font-bold text-navy text-sm uppercase tracking-wide">Popular routes</h3>
+              <ul className="mt-3 space-y-1.5">{detail.routes.map((r) => (<li key={r} className="flex items-start gap-2 text-sm text-ink/70"><ArrowRight className="h-4 w-4 text-bright shrink-0 mt-0.5" /> {r}</li>))}</ul>
+            </div>
+          </div>
+        </section>
+      )}
       <section className="py-20 sm:py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-[1.4fr_1fr] gap-12">
           <div>

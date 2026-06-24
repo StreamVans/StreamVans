@@ -12,14 +12,13 @@ export const DRIVER_DOCS = [
 ];
 
 export const JOB_TYPES = [
-  "House removals",
+  "Removals",
   "Single item delivery",
   "Multi-drop logistics",
-  "Office removals",
-  "Student moves",
-  "Vehicle transportation",
-  "Van and driver jobs",
-  "Long-distance transport",
+  "Car transportation",
+  "Van hire request",
+  "Driving school car rental",
+  "Business contract delivery",
 ];
 
 export const VEHICLE_TYPES = [

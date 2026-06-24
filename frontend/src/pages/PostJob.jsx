@@ -16,8 +16,10 @@ export default function PostJob() {
   const [form, setForm] = useState({
     jobType: JOB_TYPES[0], pickupFull: prefill.pickupFull || "", deliveryFull: prefill.deliveryFull || "",
     date: prefill.date || "", timePreference: "", itemDescription: prefill.itemDescription || "", accessNotes: "", budget: "",
+    floor: "Ground floor", stairs: "0", lift: "No",
     customerName: "", customerEmail: "", customerPhone: "",
   });
+  const [bookingMode, setBookingMode] = useState("bids");
   const [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
@@ -40,7 +42,11 @@ export default function PostJob() {
         try { const { fileId } = await uploadJobPhoto(f); fileIds.push(fileId); }
         catch { toast.error(`Could not upload ${f.name}.`); }
       }
-      const res = await postJob({ ...form, photoFileIds: fileIds });
+      const res = await postJob({
+        ...form,
+        accessNotes: `Floor: ${form.floor}; Stairs: ${form.stairs} flight(s); Lift: ${form.lift}. ${form.accessNotes}`.trim(),
+        photoFileIds: fileIds,
+      });
       setDone(res);
       toast.success("Job posted! Verified drivers can now bid.");
     } catch (err) {
@@ -83,6 +89,26 @@ export default function PostJob() {
 
       <form onSubmit={submit} className="max-w-5xl mx-auto px-4 sm:px-6 mt-10 space-y-8">
         <fieldset className="bg-white rounded-2xl border border-slate-100 shadow-card p-6 sm:p-8">
+          <legend className="font-heading font-bold text-lg text-navy px-2">How would you like to book?</legend>
+          <div className="grid sm:grid-cols-2 gap-4 mt-2">
+            <button type="button" onClick={() => setBookingMode("bids")} data-testid="mode-bids" className={`text-left rounded-xl border-2 p-4 transition-colors ${bookingMode === "bids" ? "border-bright bg-sky" : "border-slate-200 hover:bg-slate-50"}`}>
+              <span className="font-heading font-bold text-navy">Get driver bids</span>
+              <p className="text-sm text-ink/70 mt-1">Post your job and let verified drivers compete — choose the best price & rating.</p>
+            </button>
+            <button type="button" onClick={() => setBookingMode("instant")} data-testid="mode-instant" className={`text-left rounded-xl border-2 p-4 transition-colors ${bookingMode === "instant" ? "border-bright bg-sky" : "border-slate-200 hover:bg-slate-50"}`}>
+              <span className="font-heading font-bold text-navy">Book StreamVans instantly</span>
+              <p className="text-sm text-ink/70 mt-1">Skip bidding and book a StreamVans crew now at our fixed live price.</p>
+            </button>
+          </div>
+          {bookingMode === "instant" && (
+            <div className="mt-4 rounded-xl bg-bright/10 border border-bright/20 p-4 flex items-center justify-between gap-3 flex-wrap" data-testid="instant-cta">
+              <p className="text-sm text-ink/80">Great — instant booking uses our direct booking flow with live pricing.</p>
+              <Link to="/book" state={{ pickupFull: form.pickupFull, deliveryFull: form.deliveryFull, date: form.date }} className="inline-flex items-center gap-2 bg-brand hover:bg-navy text-white font-semibold px-5 py-2.5 rounded-lg transition-colors">Continue to instant booking <ArrowRight className="h-4 w-4" /></Link>
+            </div>
+          )}
+        </fieldset>
+
+        <fieldset className={`bg-white rounded-2xl border border-slate-100 shadow-card p-6 sm:p-8 ${bookingMode === "instant" ? "opacity-50 pointer-events-none" : ""}`}>
           <legend className="font-heading font-bold text-lg text-navy px-2">Job details</legend>
           <div className="grid sm:grid-cols-2 gap-4 mt-2">
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Job Type<select data-testid="job-type" className={inputCls} value={form.jobType} onChange={(e) => set("jobType", e.target.value)}>{JOB_TYPES.map((t) => (<option key={t}>{t}</option>))}</select></label>
@@ -93,7 +119,24 @@ export default function PostJob() {
             <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Preferred Time<input data-testid="job-time" className={inputCls} value={form.timePreference} onChange={(e) => set("timePreference", e.target.value)} placeholder="e.g. Morning / flexible" /></label>
           </div>
           <label className="text-sm font-medium text-ink flex flex-col gap-1.5 mt-4">Item Description<textarea rows={3} required data-testid="job-desc" className={inputCls} value={form.itemDescription} onChange={(e) => set("itemDescription", e.target.value)} placeholder="What needs moving? e.g. 2-bed flat, sofa, washing machine..." /></label>
-          <label className="text-sm font-medium text-ink flex flex-col gap-1.5 mt-4">Property Access Details<input data-testid="job-access" className={inputCls} value={form.accessNotes} onChange={(e) => set("accessNotes", e.target.value)} placeholder="e.g. 2nd floor, no lift, parking restrictions" /></label>
+          <div className="grid sm:grid-cols-3 gap-4 mt-4">
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Floor
+              <select data-testid="job-floor" className={inputCls} value={form.floor} onChange={(e) => set("floor", e.target.value)}>
+                <option>Ground floor</option><option>1st floor</option><option>2nd floor</option><option>3rd floor</option><option>4th floor +</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Flights of stairs
+              <select data-testid="job-stairs" className={inputCls} value={form.stairs} onChange={(e) => set("stairs", e.target.value)}>
+                <option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4+</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-ink flex flex-col gap-1.5">Lift available?
+              <select data-testid="job-lift" className={inputCls} value={form.lift} onChange={(e) => set("lift", e.target.value)}>
+                <option>No</option><option>Yes</option>
+              </select>
+            </label>
+          </div>
+          <label className="text-sm font-medium text-ink flex flex-col gap-1.5 mt-4">Other access notes<input data-testid="job-access" className={inputCls} value={form.accessNotes} onChange={(e) => set("accessNotes", e.target.value)} placeholder="e.g. narrow doorway, parking restrictions, long carry" /></label>
 
           <div className="mt-4">
             <span className="text-sm font-medium text-ink">Photos of items <span className="text-ink/40">(up to 6)</span></span>
@@ -130,9 +173,22 @@ export default function PostJob() {
 
         <div className="rounded-xl bg-sky/60 border border-slate-100 p-5 flex gap-3"><ShieldCheck className="h-5 w-5 text-brand shrink-0 mt-0.5" /><p className="text-xs text-ink/70">{PRIVACY_NOTICE}</p></div>
 
-        <button type="submit" disabled={busy} data-testid="job-submit" className="btn-shimmer w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-brand hover:bg-navy disabled:opacity-60 text-white font-semibold px-8 py-4 rounded-xl transition-colors shadow-brand">
-          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />} Post Job for Drivers to Bid
-        </button>
+        <div className="rounded-xl bg-amber-50 border border-amber-200 p-5" data-testid="deposit-notice">
+          <h3 className="font-heading font-bold text-navy text-sm">A 30% deposit secures your booking</h3>
+          <ul className="mt-2 space-y-1 text-xs text-ink/75 list-disc pl-5">
+            <li>Your booking is <strong>not fully secured</strong> until the 30% deposit is paid.</li>
+            <li>The deposit confirms your <strong>vehicle, driver and crew</strong>.</li>
+            <li>If the deposit isn't paid, StreamVans may allocate available resources to other confirmed jobs.</li>
+            <li>Cancellation fees apply according to our <Link to="/legal/refund-policy" className="text-brand underline">Refund Policy</Link>.</li>
+          </ul>
+          <p className="mt-3 text-xs text-ink/60">Pay securely by <strong>card, Apple Pay or Google Pay</strong> via Stripe. Bank transfer instructions are available on request.</p>
+        </div>
+
+        {bookingMode === "bids" && (
+          <button type="submit" disabled={busy} data-testid="job-submit" className="btn-shimmer w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-brand hover:bg-navy disabled:opacity-60 text-white font-semibold px-8 py-4 rounded-xl transition-colors shadow-brand">
+            {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />} Post Job for Drivers to Bid
+          </button>
+        )}
       </form>
     </div>
   );

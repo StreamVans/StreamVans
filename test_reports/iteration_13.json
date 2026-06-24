@@ -1,0 +1,37 @@
+{
+  "summary": "Phase 1 testing complete: Business Contracts page, Fleet Owners/Investors page, Service FAQs (6 services), Area pages with unique local knowledge (6 cities/routes), Post-a-Job enhancements (booking-mode toggle, 7 job types, structured access fields, 30% deposit notice), and Header Business dropdown. All flows pass. Backend: 7/7 pytest tests pass against /api/quote-request and /api/jobs (valid + 422 validation cases). Frontend: all data-testids present and interactions work end-to-end.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_results": {
+    "business_contracts": "PASS - /business-contracts loads, 11 sector cards present (sector-0..sector-10), business-form submits with valid UK details (name@email.com / 07123456789) and shows business-done. Backend POST /api/quote-request returns 200 with QR-* id; invalid email/phone return 422.",
+    "fleet_investors": "PASS - /fleet-owners hero 'Invest a van with StreamVans' (2 occurrences), investor-model table renders, 'Risk' statement present, investor-form submits with valid details -> investor-done.",
+    "service_faqs": "PASS - /removals (8 FAQs incl. 'Do you dismantle beds and wardrobes?' and 'Can I choose 1 man, 2 men, or 3 men?'), /single-item (7 FAQs incl. fridge/freezer), /vehicle-transport (7 FAQs incl. non-running cars), /van-hire (7), /driving-school (7), /logistics (7). All have data-testid='service-faqs'. Accordion behavior verified: open=0 by default so faq-a-0 visible on load; clicking faq-q-0 closes it; clicking faq-q-2 opens faq-a-2 and closes faq-a-0 (single-expand pattern).",
+    "area_pages": "PASS - /areas/dundee, /areas/edinburgh, /areas/manchester, /areas/london, /areas/glasgow-student-removals, /areas/scotland-to-england-removals all render area-local-knowledge with Universities (when applicable), Areas we cover, Parking & access, Popular routes. Edinburgh mentions New Town/Marchmont. Manchester mentions Fallowfield. Content is unique per city. NOTE: scotland-to-england-removals intentionally has no Universities subheading (universities: [] in seoData) — by design since it is a long-distance route, not a city. /areas index lists all new entries.",
+    "post_job": "PASS - /post-job: mode-bids and mode-instant toggle work; clicking mode-instant shows instant-cta with 'Continue to instant booking' link to /book; job-type dropdown lists exactly 7 types (Removals, Single item delivery, Multi-drop logistics, Car transportation, Van hire request, Driving school car rental, Business contract delivery); job-floor/job-stairs/job-lift fields present; deposit-notice contains '30% deposit', 'cancellation', 'card', 'Apple Pay', 'Google Pay'; submitting valid bids-mode job returns 200 and shows post-job-done with job-ref and manage-job-link.",
+    "header_business_dropdown": "PASS - Header 'Business' menu contains both 'Business Contracts' (->/business-contracts) and 'Fleet Owners / Investors' (->/fleet-owners) links.",
+    "backend_api": "PASS - 7/7 pytest tests passed against public REACT_APP_BACKEND_URL: quote-request valid (Business + Investor topics) + 2x422 (bad email, bad phone); /api/jobs bids-mode valid + 2x422 (bad email, bad phone)."
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_phase1_business_investor_jobs.py",
+    "/app/test_reports/pytest/phase1_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "ServicePage.jsx ServiceFaqs uses single-open accordion (useState(0)) — first FAQ is always open on page load. This is intentional and good UX, but worth noting if E1 wants all-closed default.",
+    "scotland-to-england-removals area has empty universities array which correctly suppresses the Universities subheading — confirmed working as designed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_phase1_business_investor_jobs.py (new)"
+  ],
+  "success_rate": {"backend": "100% (7/7)", "frontend": "100% (all 6 flows)"},
+  "test_credentials": "No login required. Used valid UK details: email=name@email.com, phone=07123456789.",
+  "seed_data_creation": "Test enquiries (QR-*) and one test job (JOB-037B3B69 from Playwright run) inserted via real public endpoints — prefixed with 'TEST' in name/description for cleanup.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase 1 (Business Contracts, Fleet Investors, Service FAQs, Area pages, Post-Job enhancements, Header dropdown) is fully verified end-to-end. The quote-request endpoint accepts a free-form 'topic' field used to distinguish Business vs Investor enquiries. The post-job in 'bids' mode does NOT trigger Stripe (deposit/payment happens later on accept-bid). The ServiceFaqs accordion uses useState(0) so the first answer is visible by default.",
+  "rca of the issue": "N/A — no issues found."
+}

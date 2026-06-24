@@ -17,6 +17,8 @@ import JoinDriver from "./pages/JoinDriver";
 import DriverLogin from "./pages/DriverLogin";
 import DriverDashboard from "./pages/DriverDashboard";
 import PostJob from "./pages/PostJob";
+import BusinessContracts from "./pages/BusinessContracts";
+import FleetInvestors from "./pages/FleetInvestors";
 import JobManage from "./pages/JobManage";
 import RevenueModelPage from "./pages/RevenueModelPage";
 import MyJobs from "./pages/MyJobs";
@@ -36,6 +38,8 @@ function App() {
           <Route path="/areas" element={<AreasIndex />} />
           <Route path="/areas/:slug" element={<AreaDetail />} />
           <Route path="/business" element={<Business />} />
+          <Route path="/business-contracts" element={<BusinessContracts />} />
+          <Route path="/fleet-owners" element={<FleetInvestors />} />
           <Route path="/about" element={<About />} />
           <Route path="/quote" element={<QuotePage />} />
           <Route path="/book" element={<BookPage />} />
