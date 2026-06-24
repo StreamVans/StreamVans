@@ -20,8 +20,8 @@ load_dotenv(pathlib.Path(__file__).resolve().parents[1] / ".env")
 API = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 ROOT = os.environ["REACT_APP_BACKEND_URL"].rstrip("/")
 
-DRIVER_EMAIL = "driver1@test.com"
-DRIVER_PASSWORD = "Test1234"
+DRIVER_EMAIL = os.environ.get("TEST_DRIVER_EMAIL", "driver1@test.com")
+DRIVER_PASSWORD = os.environ.get("TEST_DRIVER_PASSWORD", "Test1234")
 STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
 STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD")
 if not STAFF_PASSWORD:

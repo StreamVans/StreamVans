@@ -30,6 +30,12 @@ export default function StepPayment({ form, set }) {
             </label>
           ))}
         </div>
+        {form.paymentChoice === "Pay online" && (
+          <div className="mt-3 rounded-lg bg-sky px-4 py-3 text-sm text-ink/80" data-testid="card-pay-note">
+            <strong className="text-brand">Card, Apple Pay & Google Pay</strong>
+            <p className="mt-1">Pay securely via Stripe Checkout — debit/credit card, <strong>Apple Pay</strong> and <strong>Google Pay</strong> are all supported. You can pay in full or a 30% deposit.</p>
+          </div>
+        )}
         {form.paymentChoice === "Bank transfer" && (
           <div className="mt-3 rounded-lg bg-sky px-4 py-3 text-sm text-ink/80">
             <strong className="text-brand">Bank Transfer Details</strong>

@@ -18,6 +18,25 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-24 (fork) — Code-quality report triage + 7-point verification
+- **Applied ONLY safe fixes** from the user's automated code-quality report (Msg 593):
+  - `ServicePage.jsx` FAQ list now uses the question text as the React `key` (was array index). Verified render OK.
+  - `test_marketplace_round3.py` test driver creds moved to env (`TEST_DRIVER_EMAIL`/`TEST_DRIVER_PASSWORD`
+    with safe fallbacks) — matches the existing pattern in test_marketplace.py/_extra.py. 16 tests still collect.
+- **Firmly SKIPPED (false-positives / high regression — explained to user):** the `dangerouslySetInnerHTML`
+  "XSS" (it injects internal FAQPage JSON-LD from static data — React's standard structured-data pattern,
+  no user input); React Hook deps (omitted intentionally to prevent infinite fetch loops — broke app in
+  past forks); "undefined vars" `payload`/`status` in server.py (sit after a `raise`, unreachable);
+  complexity metrics.
+- **7-point expansion (Msg 514) verified complete:** all 18 area SEO pages live (11 cities + 7 extra:
+  St Andrews, Manchester, Birmingham, London, Glasgow/Dundee student-removals, Scotland→England) — all in
+  sitemap.xml and rendering rich AREA_DETAILS content. Apple Pay / Google Pay / Bank Transfer instructions
+  now shown in BOTH Post-a-Job (deposit notice) AND the direct booking flow (added a card/Apple Pay/Google
+  Pay note to `StepPayment.jsx`; bank-transfer details already displayed via BRAND.bank).
+- NOTE: `EXTRA_AREAS` in seoData.js is now dead code (the 7 areas were merged directly into content.js
+  `AREA_PAGES`). Left untouched to avoid risk; harmless.
+
+
 ### 2026-06-23 (fork) — Phase 1: business growth pages, SEO, FAQs, job-posting UX
 - **Business Contracts page** (`/business-contracts`): 11 trade sectors + account enquiry form (→ quote-request).
 - **Fleet Owners / Investors page** (`/fleet-owners`): invest/partner highlights, sample return model, vehicle/maintenance/insurance terms + risk statement, enquiry form.

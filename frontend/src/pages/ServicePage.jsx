@@ -23,7 +23,7 @@ function ServiceFaqs({ slug, name }) {
         <h2 className="mt-2 font-heading font-extrabold text-2xl sm:text-3xl text-navy text-center">{name} — frequently asked questions</h2>
         <div className="mt-10 space-y-3">
           {faqs.map((f, i) => (
-            <div key={i} className="bg-white rounded-xl border border-slate-100 shadow-card overflow-hidden" data-testid={`faq-${i}`}>
+            <div key={f.q} className="bg-white rounded-xl border border-slate-100 shadow-card overflow-hidden" data-testid={`faq-${i}`}>
               <button onClick={() => setOpen(open === i ? -1 : i)} data-testid={`faq-q-${i}`} className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left">
                 <span className="font-semibold text-navy text-sm sm:text-base">{f.q}</span>
                 <ChevronDown className={`h-5 w-5 text-brand shrink-0 transition-transform ${open === i ? "rotate-180" : ""}`} />
