@@ -18,6 +18,16 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-23 (fork) — Phase 1: business growth pages, SEO, FAQs, job-posting UX
+- **Business Contracts page** (`/business-contracts`): 11 trade sectors + account enquiry form (→ quote-request).
+- **Fleet Owners / Investors page** (`/fleet-owners`): invest/partner highlights, sample return model, vehicle/maintenance/insurance terms + risk statement, enquiry form.
+- **Unique local SEO**: new `seoData.js` with AREA_DETAILS (universities, neighbourhoods, parking/access, popular routes). Added areas: St Andrews, Manchester, Birmingham, London + Glasgow/Dundee student-removals + Scotland→England removals; AreaDetail renders rich unique content. sitemap updated.
+- **FAQ sections on every service page** (`ServiceFaqs` accordion + FAQPage JSON-LD), tailored per service (dismantle beds, 1/2/3 men, fridges, non-running cars, etc.) + shared general FAQs (deposit, insurance, cancel, same-day, late driver).
+- **Post-a-Job UX**: 7 job types (Removals, Single item, Multi-drop logistics, Car transportation, Van hire, Driving school car rental, Business contract delivery); structured Floor/Stairs/Lift access; instant-vs-bids toggle (instant→/book); 30% deposit notice (secures vehicle/driver, cancellation fees, card/Apple Pay/Google Pay).
+- Header Business dropdown links the two new pages. api.js `requestQuote` helper added.
+- Verified: backend 7/7 (test_phase1_business_investor_jobs.py) + frontend 100% (iteration_13.json). Note: 30% deposit & contact-privacy-until-deposit already existed.
+- DEFERRED (Phase 2): PayPal + bank-transfer payment options (PayPal needs the user's API keys; bank details to display). Apple/Google Pay come free via Stripe Checkout.
+
 ### 2026-06-23 (fork) — Stripe Connect full-escrow auto-payouts (P1)
 - Replaced the expired `sk_live_` key with the user's `sk_test_` key (also fixed existing checkout 500s).
 - **New `backend/connect.py`** (raw Stripe SDK 14.4.1 — emergentintegrations only covers Checkout):
