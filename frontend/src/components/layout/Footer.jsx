@@ -61,7 +61,7 @@ export default function Footer() {
           <h4 className="font-heading font-semibold text-white">Get in touch</h4>
           <ul className="mt-4 space-y-2.5 text-sm">
             <li className="flex items-center gap-2"><Phone className="h-4 w-4 text-bright" /> {BUSINESS_INFO.phone}</li>
-            <li className="flex items-center gap-2"><MessageCircle className="h-4 w-4 text-bright" /> {BUSINESS_INFO.whatsapp} / {BUSINESS_INFO.whatsapp2}</li>
+            <li className="flex items-center gap-2"><MessageCircle className="h-4 w-4 text-bright" /> {BUSINESS_INFO.whatsapp}</li>
             <li className="flex items-center gap-2"><Mail className="h-4 w-4 text-bright" /> {BUSINESS_INFO.email}</li>
             <li className="flex items-center gap-2"><MapPin className="h-4 w-4 text-bright" /> {BRAND.base}</li>
             <li><a href={`https://wa.me/${BUSINESS_INFO.whatsapp.replace(/[^0-9]/g, "")}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 mt-2 bg-brand hover:bg-bright text-white font-semibold px-4 py-2.5 rounded-lg transition-colors"><MessageCircle className="h-4 w-4" /> WhatsApp Us</a></li>

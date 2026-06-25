@@ -112,7 +112,7 @@ export default function FleetInvestors() {
                   <label className="text-sm font-medium text-ink flex flex-col gap-1.5 sm:col-span-2">Message<textarea rows={3} data-testid="inv-message" className={inputCls} value={form.message} onChange={(e) => set("message", e.target.value)} placeholder="Tell us about your vehicle or how much you'd like to invest…" /></label>
                 </div>
                 <button type="submit" data-testid="inv-submit" className="btn-shimmer w-full inline-flex items-center justify-center gap-2 bg-brand hover:bg-navy text-white font-semibold px-6 py-3.5 rounded-xl transition-colors"><Send className="h-4 w-4" /> Send enquiry</button>
-                <a href={`tel:${BUSINESS_INFO.mobile.replace(/\s/g, "")}`} className="w-full inline-flex items-center justify-center gap-2 border border-brand text-brand font-semibold px-5 py-3 rounded-xl hover:bg-brand hover:text-white transition-colors"><Phone className="h-4 w-4" /> Call {BUSINESS_INFO.mobile}</a>
+                <a href={`tel:${BUSINESS_INFO.phone.replace(/\s/g, "")}`} className="w-full inline-flex items-center justify-center gap-2 border border-brand text-brand font-semibold px-5 py-3 rounded-xl hover:bg-brand hover:text-white transition-colors"><Phone className="h-4 w-4" /> Call {BUSINESS_INFO.phone}</a>
                 <p className="text-xs text-ink/40 text-center">Returns are not guaranteed. This is a commercial arrangement, not a regulated investment product.</p>
               </form>
             )}

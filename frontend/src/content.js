@@ -28,11 +28,10 @@ export const BUSINESS_INFO = {
   registeredAddress: "66 Paul Street, London EC2A 4NA",
   tradingAddress: "Dundee, Scotland",
   phone: "01382 699 500",
-  mobile: "07538 012312",
+  mobile: "07555 707685",
   email: "info@streamvans.com",
   website: "www.streamvans.com",
-  whatsapp: "+44 7538 012312",
-  whatsapp2: "+44 7555 707685",
+  whatsapp: "+44 7555 707685",
   base: "Dundee \u2022 Scotland \u2022 UK-wide Service",
 };
 

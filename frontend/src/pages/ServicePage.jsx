@@ -84,7 +84,7 @@ export default function ServicePage({ slug: slugProp }) {
               <h3 className="font-heading font-bold text-navy text-lg">Get a quick quote</h3>
               <p className="text-sm text-ink/70 mt-1 mb-4">No obligation — we’ll email you a price.</p>
               <QuoteForm compact />
-              <a href={`tel:${BUSINESS_INFO.mobile.replace(/\s/g, "")}`} className="mt-4 w-full inline-flex items-center justify-center gap-2 border border-brand text-brand font-semibold px-5 py-3 rounded-xl hover:bg-brand hover:text-white transition-colors"><Phone className="h-4 w-4" /> Call {BUSINESS_INFO.mobile}</a>
+              <a href={`tel:${BUSINESS_INFO.phone.replace(/\s/g, "")}`} className="mt-4 w-full inline-flex items-center justify-center gap-2 border border-brand text-brand font-semibold px-5 py-3 rounded-xl hover:bg-brand hover:text-white transition-colors"><Phone className="h-4 w-4" /> Call {BUSINESS_INFO.phone}</a>
             </div>
           </aside>
         </div>

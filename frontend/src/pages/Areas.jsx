@@ -104,7 +104,7 @@ export function AreaDetail() {
             <div className="mt-5 bg-sky rounded-2xl p-6 text-center">
               <h3 className="font-heading font-bold text-navy">Book in {area.name} today</h3>
               <Link to="/quote" className="mt-4 w-full inline-flex items-center justify-center gap-2 bg-brand hover:bg-navy text-white font-semibold px-5 py-3 rounded-xl transition-colors">Get a Quote</Link>
-              <a href={`tel:${BUSINESS_INFO.mobile.replace(/\s/g, "")}`} className="mt-2 w-full inline-flex items-center justify-center gap-2 border border-brand text-brand font-semibold px-5 py-3 rounded-xl hover:bg-brand hover:text-white transition-colors"><Phone className="h-4 w-4" /> {BUSINESS_INFO.mobile}</a>
+              <a href={`tel:${BUSINESS_INFO.phone.replace(/\s/g, "")}`} className="mt-2 w-full inline-flex items-center justify-center gap-2 border border-brand text-brand font-semibold px-5 py-3 rounded-xl hover:bg-brand hover:text-white transition-colors"><Phone className="h-4 w-4" /> {BUSINESS_INFO.phone}</a>
             </div>
           </aside>
         </div>

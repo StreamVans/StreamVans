@@ -18,6 +18,17 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-25 (fork) — Phone number update
+- Removed `07538012312` from the entire site. "Call" CTAs (ServicePage, BusinessContracts,
+  FleetInvestors, Areas) now use the landline **01382 699 500** (`BUSINESS_INFO.phone`).
+- Set **07555 707685** as the WhatsApp / SMS / chat number: `whatsapp` (mock.js BRAND +
+  content.js BUSINESS_INFO) → `+44 7555 707685` (all `wa.me` links, Header/Footer/Contact/FAB/QuotePage),
+  and `mobile` → `07555 707685` (QuotePage "Call / Text"). Removed the now-redundant `whatsapp2`
+  field and its dual-number displays in Contact.jsx & Footer.jsx.
+- Verified: grep shows zero `07538`/`whatsapp2` references; Contact page renders Call=01382 699 500,
+  WhatsApp=+44 7555 707685, wa.me link → 447555707685.
+
+
 ### 2026-06-25 (fork) — Calendar events for jobs + update/delete on status & payment changes
 - **Refactored** calendar logic into generic helpers (`_sync_calendar`, `_remove_calendar`) that
   create OR update an event (by stored `calendarEventId`) and delete on cancel. Added wrappers
