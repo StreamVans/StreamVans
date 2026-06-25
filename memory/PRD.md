@@ -18,6 +18,11 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-25 (fork) — Homepage "Our Fleet" banner image updated
+- Replaced `/fleet/sv-fleet.jpg` (homepage `FleetBanner` "Our Fleet" section) with the user's new
+  StreamVans-branded fleet line-up photo (optimized 1600×900 JPEG, ~226KB). Verified on homepage.
+
+
 ### 2026-06-25 (fork) — Private availability check (hide fleet/slot numbers from customers)
 - **Removed the public slot-count calendar** (`Availability.jsx`) that exposed "X of N slots free /
   Available". Replaced with a privacy-safe **"Check StreamVans availability"** widget on `/book`:
