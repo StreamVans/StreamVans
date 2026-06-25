@@ -143,4 +143,9 @@ export const adminReporting = (token) => http.get("/admin/reporting", authCfg(to
 export const adminAvailability = (token, date) =>
   http.get("/admin/availability", { params: { date }, ...authCfg(token) }).then((r) => r.data);
 
+export const calendarStatus = (token) => http.get("/calendar/status", authCfg(token)).then((r) => r.data);
+export const calendarLogin = (token, originUrl) =>
+  http.get("/calendar/login", { params: { origin_url: originUrl }, ...authCfg(token) }).then((r) => r.data);
+export const calendarDisconnect = (token) => http.post("/calendar/disconnect", {}, authCfg(token)).then((r) => r.data);
+
 export const fileUrl = (fileId, token) => `${API}/files/${fileId}?token=${encodeURIComponent(token)}`;

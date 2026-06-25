@@ -18,6 +18,32 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-25 (fork) — Google Calendar auto-event on every booking (OAuth2)
+- **Integration**: Google Calendar API (server-side OAuth2, offline). Owner connects their Google
+  account ONCE from the Staff portal; the long-lived refresh token is stored in `db.settings`
+  (`key: google_calendar`) and used to auto-create an event for every new booking.
+- **New backend** (`gcal.py` + `server.py`): `GET /api/calendar/status`, `GET /api/calendar/login`
+  (staff; returns Google consent URL with `access_type=offline`), `POST /api/calendar/disconnect`
+  (staff), public `GET /api/oauth/calendar/callback` (exchanges code → stores refresh token →
+  redirects to `/staff?calendar=connected`). Redirect URI is derived from the request origin so the
+  same code works on preview and `streamvans.com` (both URIs registered in Google Cloud).
+- **Booking hook**: `create_booking` adds background task `add_booking_to_calendar` (best-effort;
+  never blocks/breaks booking). Stores `calendarEventId` + `calendarLink` on the booking.
+- **Event format** (verified against user's SV-20260624-AC0F example):
+  Title `{ref} | {Service} | {Package} | {FirstName} | {PaymentTag}`; time from slot→range in
+  Europe/London; location `Pickup: … — Drop-off: …`; full multi-line description (ref, customer,
+  phone, email, service, payment, deposit, status, pickup, drop-off, items=notes, notes line).
+- **Frontend**: `staff/CalendarConnect.jsx` card at top of the Owner Dashboard (Connect / Connected
+  as {email} / Disconnect), api helpers `calendarStatus|calendarLogin|calendarDisconnect`.
+- Env: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` added to backend/.env (read at import; load_dotenv
+  runs first). Libs: google-auth, google-auth-oauthlib, google-api-python-client (in requirements.txt).
+- Verified: backend boots, `/calendar/status` (configured=true), `/calendar/login` returns valid
+  Google URL, event builder matches spec, Connect card renders. NOT yet verified end-to-end (requires
+  owner to complete Google consent — cannot be automated).
+- Gotcha: while the OAuth consent screen is in "Testing" mode, Google refresh tokens expire ~7 days.
+  Owner should "Publish app" on the consent screen for a permanent connection.
+
+
 ### 2026-06-25 (fork) — Homepage "Our Fleet" banner image updated
 - Replaced `/fleet/sv-fleet.jpg` (homepage `FleetBanner` "Our Fleet" section) with the user's new
   StreamVans-branded fleet line-up photo (optimized 1600×900 JPEG, ~226KB). Verified on homepage.

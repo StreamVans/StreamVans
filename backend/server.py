@@ -32,7 +32,10 @@ from emailer import (
     send_job_status_update, send_payout_due_admin, send_job_cancelled_driver,
     send_customer_access_link, send_dispute_admin,
 )
-from fastapi.responses import Response
+from fastapi.responses import Response, RedirectResponse
+
+import asyncio
+import gcal
 from auth import hash_password, verify_password, create_driver_token, decode_driver_token
 from connect import (
     create_express_account, create_account_link, create_login_link, get_account_status,
@@ -529,6 +532,146 @@ async def admin_availability(date: str, _: dict = Depends(require_staff)):
     return result
 
 
+# ---------------- Google Calendar integration ----------------
+
+def _gcal_category(cat: str) -> str:
+    return "Rental" if cat == "Vehicle Rental" else cat
+
+
+def _gcal_payment_tag(booking: dict) -> str:
+    ps = (booking.get("paymentStatus") or "").lower()
+    if ps == "paid":
+        return "Paid"
+    if ps in ("deposit_paid", "deposit"):
+        return "Deposit Paid"
+    return "Deposit Unpaid"
+
+
+def _gcal_payment_line(booking: dict) -> str:
+    choice = booking.get("paymentChoice") or "Pay on site"
+    ps = (booking.get("paymentStatus") or "unpaid").lower()
+    if ps == "paid":
+        return f"{choice} — paid"
+    if ps in ("deposit_paid", "deposit"):
+        return f"{choice} — deposit paid"
+    return f"{choice} — unpaid"
+
+
+def _gcal_slot_times(date: str, slot: str):
+    """Map 'YYYY-MM-DD' + slot label to RFC3339 start/end datetimes (no tz offset; tz set separately)."""
+    prefix = next((p for p in gcal.SLOT_TIMES if (slot or "").startswith(p)), "Morning")
+    sh, sm, eh, em = gcal.SLOT_TIMES[prefix]
+    start = f"{date}T{sh:02d}:{sm:02d}:00"
+    end = f"{date}T{eh:02d}:{em:02d}:00"
+    return start, end
+
+
+def _build_calendar_event(booking: dict) -> dict:
+    first_name = (booking.get("customerName") or "").split(" ")[0] or "Customer"
+    cat = _gcal_category(booking.get("category", ""))
+    pkg = booking.get("package", "")
+    ref = booking.get("id", "")
+    pickup = booking.get("pickup") or "—"
+    dropoff = booking.get("dropoff") or "—"
+    items = booking.get("notes") or "—"
+    start, end = _gcal_slot_times(booking.get("date", ""), booking.get("slot", ""))
+
+    title = f"{ref} | {cat} | {pkg} | {first_name} | {_gcal_payment_tag(booking)}"
+    description = (
+        f"Booking Ref: {ref}\n"
+        f"Customer: {booking.get('customerName', '')}\n"
+        f"Phone: {booking.get('phone', '')}\n"
+        f"Email: {booking.get('email', '')}\n\n"
+        f"Service: {cat} — {pkg}\n"
+        f"Payment: {_gcal_payment_line(booking)}\n"
+        f"Deposit: 30% required\n"
+        f"Status: {booking.get('status', '')}\n\n"
+        f"Pickup:\n{pickup}\n\n"
+        f"Drop-off:\n{dropoff}\n\n"
+        f"Items:\n{items}\n\n"
+        f"Notes:\nCustomer must pay deposit to secure vehicle and staff."
+    )
+    return {
+        "summary": title,
+        "location": f"Pickup: {pickup} — Drop-off: {dropoff}",
+        "description": description,
+        "start": {"dateTime": start, "timeZone": gcal.TZ},
+        "end": {"dateTime": end, "timeZone": gcal.TZ},
+    }
+
+
+async def add_booking_to_calendar(booking: dict):
+    """Background task: create a Google Calendar event for a booking (best-effort)."""
+    try:
+        if not gcal.configured():
+            return
+        s = await db.settings.find_one({"key": gcal.SETTINGS_KEY})
+        if not s or not s.get("refresh_token"):
+            return
+        body = _build_calendar_event(booking)
+        ev = await asyncio.to_thread(gcal.create_event, s["refresh_token"], s.get("calendarId", "primary"), body)
+        await db.bookings.update_one(
+            {"id": booking["id"]},
+            {"$set": {"calendarEventId": ev.get("id"), "calendarLink": ev.get("htmlLink")}},
+        )
+    except Exception as e:
+        logger.warning("Calendar event creation failed for %s: %s", booking.get("id"), e)
+
+
+@api_router.get("/calendar/status")
+async def calendar_status(_: dict = Depends(require_staff)):
+    s = await db.settings.find_one({"key": gcal.SETTINGS_KEY}, {"_id": 0})
+    return {
+        "configured": gcal.configured(),
+        "connected": bool(s and s.get("refresh_token")),
+        "email": (s or {}).get("email", ""),
+        "connectedAt": (s or {}).get("connectedAt", ""),
+    }
+
+
+@api_router.get("/calendar/login")
+async def calendar_login(origin_url: str, _: dict = Depends(require_staff)):
+    if not gcal.configured():
+        raise HTTPException(status_code=400, detail="Google Calendar is not configured on the server.")
+    return {"authorization_url": gcal.auth_url(origin_url)}
+
+
+@api_router.post("/calendar/disconnect")
+async def calendar_disconnect(_: dict = Depends(require_staff)):
+    await db.settings.delete_one({"key": gcal.SETTINGS_KEY})
+    return {"ok": True}
+
+
+@api_router.get("/oauth/calendar/callback")
+async def calendar_callback(code: str = None, state: str = None, error: str = None):
+    origin = gcal.decode_state(state) if state else ""
+    if error or not code or not origin:
+        return RedirectResponse(f"{origin}/staff?calendar=error")
+    try:
+        tokens = await asyncio.to_thread(gcal.exchange_code, code, origin)
+        access = tokens.get("access_token", "")
+        email = await asyncio.to_thread(gcal.get_email, access) if access else ""
+        existing = await db.settings.find_one({"key": gcal.SETTINGS_KEY})
+        refresh = tokens.get("refresh_token") or (existing or {}).get("refresh_token")
+        if not refresh:
+            return RedirectResponse(f"{origin}/staff?calendar=error")
+        await db.settings.update_one(
+            {"key": gcal.SETTINGS_KEY},
+            {"$set": {
+                "key": gcal.SETTINGS_KEY,
+                "refresh_token": refresh,
+                "email": email,
+                "calendarId": (existing or {}).get("calendarId", "primary"),
+                "connectedAt": now_iso(),
+            }},
+            upsert=True,
+        )
+        return RedirectResponse(f"{origin}/staff?calendar=connected")
+    except Exception as e:
+        logger.warning("Calendar OAuth callback failed: %s", e)
+        return RedirectResponse(f"{origin}/staff?calendar=error")
+
+
 @api_router.post("/bookings")
 async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
     pkg = find_package(data.category, data.packageId)
@@ -567,6 +710,7 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
     await db.bookings.insert_one(booking)
     background_tasks.add_task(send_booking_confirmation, dict(booking))
     background_tasks.add_task(send_admin_notification, clean(dict(booking)), "created")
+    background_tasks.add_task(add_booking_to_calendar, dict(booking))
     return clean(booking)
 
 

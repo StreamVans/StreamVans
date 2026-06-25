@@ -15,6 +15,7 @@ import PayoutsAdmin from "./staff/PayoutsAdmin";
 import ReportingAdmin from "./staff/ReportingAdmin";
 import DisputesAdmin from "./staff/DisputesAdmin";
 import AvailabilityAdmin from "./staff/AvailabilityAdmin";
+import CalendarConnect from "./staff/CalendarConnect";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -130,6 +131,8 @@ export default function StaffPortal() {
                 <LogOut className="h-4 w-4" /> Logout
               </button>
             </div>
+
+            <CalendarConnect token={token} />
 
             <div className="flex flex-wrap gap-1 border-b border-slate-100">
               {[
