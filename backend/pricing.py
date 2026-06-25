@@ -31,6 +31,15 @@ RESOURCES = [
 
 CATEGORIES = ["Vehicle Rental", "Logistics", "Removals"]
 
+# ---- Internal fleet capacity (admin-only; NEVER exposed to customers) ----
+# Number of units bookable per resource per time-slot.
+DEFAULT_CAPACITY = 4
+RESOURCE_CAPACITY = {r["id"]: DEFAULT_CAPACITY for r in RESOURCES}
+
+
+def resource_capacity(resource_id: str) -> int:
+    return RESOURCE_CAPACITY.get(resource_id, DEFAULT_CAPACITY)
+
 PACKAGES = {
     "Vehicle Rental": [
         {"id": "car-manual", "name": "Small/Medium Car (Manual)", "resource": "rent-manual", "type": "rental",

@@ -3,7 +3,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, Receipt, Loader2 } from "lucide-react";
 import { getPackages, findPackage, computeQuote, gbp, VAT_RATE } from "../mock";
-import { createBooking, createCheckout, fetchAvailability, notifyBookingStarted } from "../api";
+import { createBooking, createCheckout, checkAvailability, notifyBookingStarted } from "../api";
 import { EMPTY } from "./booking/bookingShared";
 import { buildFields, validateStep, stepError, buildReceiptText } from "./booking/bookingHelpers";
 import Stepper from "./booking/Stepper";
@@ -39,19 +39,15 @@ export default function BookingForm() {
   const total = +(quote.subtotal + vat).toFixed(2);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
-  // live availability check
+  // live availability check (privacy-safe boolean — never exposes slot counts)
   useEffect(() => {
-    if (!pkg || !form.bookingDate) { setAvail(null); return; }
+    if (!pkg || !form.bookingDate || !form.timeSlot) { setAvail(null); return; }
     let active = true;
-    fetchAvailability(form.bookingDate)
-      .then((data) => {
-        if (!active) return;
-        const r = data.find((x) => x.id === pkg.resource);
-        setAvail({ free: r ? r.freeSlots.includes(form.timeSlot) : true });
-      })
+    checkAvailability({ category: form.category, resource: pkg.resource, date: form.bookingDate, slot: form.timeSlot })
+      .then((r) => { if (active) setAvail({ free: !!r.available }); })
       .catch(() => active && setAvail(null));
     return () => { active = false; };
-  }, [pkg, form.bookingDate, form.timeSlot]);
+  }, [pkg, form.category, form.bookingDate, form.timeSlot]);
 
   // Abandoned-cart signal: notify admin once the customer reaches Review
   useEffect(() => {

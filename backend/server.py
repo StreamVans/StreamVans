@@ -21,7 +21,7 @@ import jwt
 
 from pricing import (
     VAT_RATE, TIME_SLOTS, RESOURCES, CATEGORIES, PACKAGES,
-    find_package, compute_quote, slots_conflict,
+    find_package, compute_quote, slots_conflict, resource_capacity,
 )
 from emergentintegrations.payments.stripe.checkout import (
     StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
@@ -322,22 +322,26 @@ def clean(doc: dict) -> dict:
     return doc
 
 
-async def availability_for_resource(resource_id: str, date: str, slot: str) -> bool:
-    cursor = db.bookings.find(
+def _conflict_count(slots, target: str) -> int:
+    return sum(1 for s in slots if slots_conflict(s, target))
+
+
+async def _taken_units(resource_id: str, date: str, slot: str) -> int:
+    """Internal count of units occupying a resource/slot (bookings + admin blocks). Admin-only."""
+    bookings = await db.bookings.find(
         {"resource": resource_id, "date": date, "status": {"$ne": "Cancelled"}},
         {"slot": 1, "_id": 0},
-    )
-    async for b in cursor:
-        if slots_conflict(b["slot"], slot):
-            return False
-    cursor = db.blocks.find(
+    ).to_list(1000)
+    blocks = await db.blocks.find(
         {"resource": resource_id, "date": date},
         {"slot": 1, "_id": 0},
-    )
-    async for b in cursor:
-        if slots_conflict(b["slot"], slot):
-            return False
-    return True
+    ).to_list(1000)
+    occupied = [b["slot"] for b in [*bookings, *blocks]]
+    return _conflict_count(occupied, slot)
+
+
+async def availability_for_resource(resource_id: str, date: str, slot: str) -> bool:
+    return await _taken_units(resource_id, date, slot) < resource_capacity(resource_id)
 
 
 async def get_current_driver(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> dict:
@@ -484,9 +488,44 @@ async def availability(date: str):
     result = []
     for r in RESOURCES:
         occupied = taken.get(r["id"], [])
+        cap = resource_capacity(r["id"])
         free = [slot for slot in TIME_SLOTS
-                if not any(slots_conflict(o, slot) for o in occupied)]
+                if _conflict_count(occupied, slot) < cap]
         result.append({**r, "freeSlots": free, "available": len(free) > 0})
+    return result
+
+
+@api_router.get("/availability/check")
+async def availability_check(category: str, resource: str, date: str, slot: str):
+    """Public, privacy-safe availability check. Returns ONLY whether the selected
+    service/vehicle/date/time is bookable — never capacity, slot counts or fleet numbers."""
+    valid = next((r for r in RESOURCES if r["id"] == resource and r["category"] == category), None)
+    if not valid:
+        raise HTTPException(status_code=400, detail="Invalid service or vehicle selection.")
+    if slot not in TIME_SLOTS:
+        raise HTTPException(status_code=400, detail="Invalid time selection.")
+    return {"available": await availability_for_resource(resource, date, slot)}
+
+
+@api_router.get("/admin/availability")
+async def admin_availability(date: str, _: dict = Depends(require_staff)):
+    """Admin-only capacity grid: capacity / booked / remaining per vehicle per slot."""
+    bookings = await db.bookings.find(
+        {"date": date, "status": {"$ne": "Cancelled"}}, {"resource": 1, "slot": 1, "_id": 0},
+    ).to_list(1000)
+    blocks = await db.blocks.find({"date": date}, {"resource": 1, "slot": 1, "_id": 0}).to_list(1000)
+    taken = {}
+    for e in [*bookings, *blocks]:
+        taken.setdefault(e["resource"], []).append(e["slot"])
+    result = []
+    for r in RESOURCES:
+        cap = resource_capacity(r["id"])
+        occupied = taken.get(r["id"], [])
+        slots = []
+        for s in TIME_SLOTS:
+            booked = min(_conflict_count(occupied, s), cap)
+            slots.append({"slot": s, "capacity": cap, "booked": booked, "remaining": cap - booked})
+        result.append({**r, "capacity": cap, "slots": slots})
     return result
 
 

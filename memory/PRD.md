@@ -18,6 +18,33 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-25 (fork) — Private availability check (hide fleet/slot numbers from customers)
+- **Removed the public slot-count calendar** (`Availability.jsx`) that exposed "X of N slots free /
+  Available". Replaced with a privacy-safe **"Check StreamVans availability"** widget on `/book`:
+  Service → Vehicle → Date → Preferred time → **Check Availability** → shows ONLY
+  *"Good news — this time is available. Continue to booking."* or
+  *"Sorry, this date and time is fully booked. Please choose another date or time, or request a manual quote."*
+  No capacity, slot or fleet numbers are ever shown to customers.
+- **Backend capacity model** (`pricing.py`): `DEFAULT_CAPACITY = 4`, `RESOURCE_CAPACITY` per resource
+  (configurable), `resource_capacity()`. `availability_for_resource()` is now **capacity-aware**
+  (was capacity-1) — counts non-cancelled bookings + admin blocks with time-range overlap
+  (`slots_conflict`, incl. Full-Day overlapping all) and allows up to capacity. This also fixes
+  `create_booking` so a resource/slot accepts up to 4 bookings (was rejecting the 2nd as 409).
+- **New endpoints**: public `GET /api/availability/check?category&resource&date&slot` → returns ONLY
+  `{available: bool}` (validates selection, 400 on invalid); staff-only
+  `GET /api/admin/availability?date=` → per-vehicle per-slot `{capacity, booked, remaining}` grid.
+- **BookingForm** live in-flow availability check migrated from `fetchAvailability`(freeSlots) to the
+  privacy-safe `checkAvailability` boolean (no number exposure anywhere in the customer flow).
+- **Admin**: new **"Availability" tab** in the Staff portal (`staff/AvailabilityAdmin.jsx`) showing the
+  capacity/booked/remaining grid with "Fully booked" badges — numbers visible to admin only.
+- Services = the 3 real bookable categories (Vehicle Rental, Removals, Logistics) with vehicles per
+  category; time = the existing 4 time-range slots (Morning/Afternoon/Evening/Full Day). Confirmed w/ user.
+- Verified: curl (check returns only {available}; 400 invalid; 401 admin w/o token; admin grid shape);
+  DB capacity logic (0→available, 4→fully-booked, Full-Day overlap blocks, other slots free);
+  frontend screenshots — available path, fully-booked path, admin grid, and a leak check confirming
+  no "slots free / of N slots / X left / vehicles available" text on the customer page.
+
+
 ### 2026-06-25 (fork) — SEO audit quick wins (Health 92/100, 0 errors)
 - Ran Semrush SEO audit (gb) on streamvans.com. Applied all "quick win" on-page fixes:
   - **Missing H1 fixed** on `/quote`, `/contact`, `/staff` — added a single descriptive H1

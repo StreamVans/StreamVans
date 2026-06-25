@@ -1,7 +1,7 @@
 /* eslint-disable */
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { LogOut, LayoutDashboard, ShieldAlert, Loader2, Truck, FileText, PoundSterling } from "lucide-react";
+import { LogOut, LayoutDashboard, ShieldAlert, Loader2, Truck, FileText, PoundSterling, CalendarDays } from "lucide-react";
 import { RESOURCES, TIME_SLOTS } from "../mock";
 import { staffLogin, listBookings, updateBookingStatus, listBlocks, createBlock, deleteBlock, resendConfirmation } from "../api";
 import StaffLogin from "./staff/StaffLogin";
@@ -14,6 +14,7 @@ import JobsAdmin from "./staff/JobsAdmin";
 import PayoutsAdmin from "./staff/PayoutsAdmin";
 import ReportingAdmin from "./staff/ReportingAdmin";
 import DisputesAdmin from "./staff/DisputesAdmin";
+import AvailabilityAdmin from "./staff/AvailabilityAdmin";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 
@@ -134,6 +135,7 @@ export default function StaffPortal() {
               {[
                 { id: "overview", label: "Overview", icon: LayoutDashboard },
                 { id: "bookings", label: "Bookings & Blocks", icon: LayoutDashboard },
+                { id: "availability", label: "Availability", icon: CalendarDays },
                 { id: "drivers", label: "Driver Verification", icon: Truck },
                 { id: "jobs", label: "Job Posts", icon: FileText },
                 { id: "payouts", label: "Escrow & Payouts", icon: PoundSterling },
@@ -156,6 +158,7 @@ export default function StaffPortal() {
               </div>
             )}
             {tab === "drivers" && <DriversAdmin token={token} />}
+            {tab === "availability" && <AvailabilityAdmin token={token} />}
             {tab === "jobs" && <JobsAdmin token={token} />}
             {tab === "payouts" && <PayoutsAdmin token={token} />}
             {tab === "disputes" && <DisputesAdmin token={token} />}

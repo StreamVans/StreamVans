@@ -12,6 +12,9 @@ export const fetchQuote = (category, packageId, fields) =>
 export const fetchAvailability = (date) =>
   http.get("/availability", { params: { date } }).then((r) => r.data);
 
+export const checkAvailability = (params) =>
+  http.get("/availability/check", { params }).then((r) => r.data);
+
 export const requestQuote = (payload) =>
   http.post("/quote-request", payload).then((r) => r.data);
 
@@ -136,5 +139,8 @@ export const adminResolveDispute = (token, jobId, resolution) =>
 export const adminSetFeatured = (token, driverId, featured) =>
   http.patch(`/admin/drivers/${driverId}/featured`, { featured }, authCfg(token)).then((r) => r.data);
 export const adminReporting = (token) => http.get("/admin/reporting", authCfg(token)).then((r) => r.data);
+
+export const adminAvailability = (token, date) =>
+  http.get("/admin/availability", { params: { date }, ...authCfg(token) }).then((r) => r.data);
 
 export const fileUrl = (fileId, token) => `${API}/files/${fileId}?token=${encodeURIComponent(token)}`;
