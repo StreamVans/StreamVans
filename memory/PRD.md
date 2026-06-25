@@ -18,6 +18,29 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-25 (fork) — Calendar events for jobs + update/delete on status & payment changes
+- **Refactored** calendar logic into generic helpers (`_sync_calendar`, `_remove_calendar`) that
+  create OR update an event (by stored `calendarEventId`) and delete on cancel. Added wrappers
+  `sync_booking_calendar`, `delete_booking_calendar`, `sync_job_calendar`, `delete_job_calendar`,
+  and `gcal.update_event` (events.patch).
+- **Marketplace jobs now create calendar events** (`POST /jobs`): `_build_job_calendar_event` builds
+  title `{JOB-id} | {jobType} | {pickupArea → deliveryArea} | {FirstName} | {Paid|Unpaid}`, timed when
+  the job has a date + recognisable time slot (Afternoon→12:00–17:00 etc.), otherwise an **all-day**
+  event. Description: ref, customer, phone, email, job type, route, budget, payment, status, full
+  pickup/drop-off, items, access notes.
+- **Update on change**: booking events re-sync on status change (`PATCH /bookings/{id}/status`) and on
+  payment (`_apply_payment_to_booking` → tag flips to "Deposit Paid"/"Paid"). Job events re-sync on
+  payment/acceptance (`_apply_payment_to_job` → "accepted · Paid (escrow held)") and on completion
+  (`/jobs/{id}/confirm-complete`).
+- **Delete on cancel**: booking event deleted when status set to "Cancelled"; job event deleted on
+  `POST /jobs/{id}/cancel`.
+- All ops are best-effort/no-op when Calendar isn't connected, run via `asyncio.to_thread` (non-blocking)
+  and never break the booking/job flow.
+- Verified: backend boots clean; job-event builder (timed + all-day, paid/unpaid); `POST /jobs` returns
+  ok with calendar task no-op; `PATCH /bookings/{id}/status` wiring intact (404 on missing); no errors.
+  Live Google create/update/delete still requires the owner to connect their account once.
+
+
 ### 2026-06-25 (fork) — Google Calendar auto-event on every booking (OAuth2)
 - **Integration**: Google Calendar API (server-side OAuth2, offline). Owner connects their Google
   account ONCE from the Staff portal; the long-lived refresh token is stored in `db.settings`

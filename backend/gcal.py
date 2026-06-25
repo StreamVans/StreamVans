@@ -118,3 +118,13 @@ def delete_event(refresh_token: str, calendar_id: str, event_id: str) -> None:
     )
     service = build("calendar", "v3", credentials=creds, cache_discovery=False)
     service.events().delete(calendarId=calendar_id or "primary", eventId=event_id).execute()
+
+
+def update_event(refresh_token: str, calendar_id: str, event_id: str, body: dict) -> dict:
+    access_token = _refresh_access_token(refresh_token)
+    creds = Credentials(
+        token=access_token, refresh_token=refresh_token, token_uri=TOKEN_URI,
+        client_id=CLIENT_ID, client_secret=CLIENT_SECRET, scopes=SCOPES,
+    )
+    service = build("calendar", "v3", credentials=creds, cache_discovery=False)
+    return service.events().patch(calendarId=calendar_id or "primary", eventId=event_id, body=body).execute()

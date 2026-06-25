@@ -600,22 +600,124 @@ def _build_calendar_event(booking: dict) -> dict:
     }
 
 
-async def add_booking_to_calendar(booking: dict):
-    """Background task: create a Google Calendar event for a booking (best-effort)."""
+def _job_event_times(job: dict):
+    """Return (start, end) Google event time objects for a job (timed if slot known, else all-day)."""
+    date = (job.get("date") or "").strip()
+    tp = job.get("timePreference") or ""
+
+    def all_day(d: str):
+        try:
+            nxt = (datetime.strptime(d, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        except Exception:
+            d = now_iso()[:10]
+            nxt = (datetime.strptime(d, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        return {"date": d}, {"date": nxt}
+
+    if len(date) == 10 and date[4] == "-":
+        prefix = next((p for p in gcal.SLOT_TIMES if tp.startswith(p)), None)
+        if prefix:
+            sh, sm, eh, em = gcal.SLOT_TIMES[prefix]
+            return ({"dateTime": f"{date}T{sh:02d}:{sm:02d}:00", "timeZone": gcal.TZ},
+                    {"dateTime": f"{date}T{eh:02d}:{em:02d}:00", "timeZone": gcal.TZ})
+        return all_day(date)
+    return all_day((job.get("createdAt") or now_iso())[:10])
+
+
+def _build_job_calendar_event(job: dict) -> dict:
+    first_name = (job.get("customerName") or "").split(" ")[0] or "Customer"
+    jt = job.get("jobType", "Job")
+    ref = job.get("id", "")
+    route = f"{job.get('pickupArea') or '—'} → {job.get('deliveryArea') or '—'}"
+    pickup = job.get("pickupFull") or job.get("pickupArea") or "—"
+    dropoff = job.get("deliveryFull") or job.get("deliveryArea") or "—"
+    items = job.get("itemDescription") or "—"
+    paid = (job.get("paymentStatus") or "").lower() == "paid"
+    pay_tag = "Paid (escrow held)" if paid else "Unpaid"
+    status = (job.get("status") or "open").title()
+    start, end = _job_event_times(job)
+    title = f"{ref} | {jt} | {route} | {first_name} | {pay_tag}"
+    description = (
+        f"Job Ref: {ref}\n"
+        f"Customer: {job.get('customerName', '')}\n"
+        f"Phone: {job.get('customerPhone', '')}\n"
+        f"Email: {job.get('customerEmail', '')}\n\n"
+        f"Job Type: {jt}\n"
+        f"Route: {route}\n"
+        f"Budget: {job.get('budget') or '—'}\n"
+        f"Payment: {pay_tag}\n"
+        f"Status: {status}\n\n"
+        f"Pickup:\n{pickup}\n\n"
+        f"Drop-off:\n{dropoff}\n\n"
+        f"Items:\n{items}\n\n"
+        f"Access notes:\n{job.get('accessNotes') or '—'}"
+    )
+    return {
+        "summary": title,
+        "location": f"Pickup: {pickup} — Drop-off: {dropoff}",
+        "description": description,
+        "start": start,
+        "end": end,
+    }
+
+
+async def _sync_calendar(collection: str, doc: dict, body: dict):
+    """Create or update (if calendarEventId exists) a Google Calendar event. Best-effort."""
     try:
         if not gcal.configured():
             return
         s = await db.settings.find_one({"key": gcal.SETTINGS_KEY})
         if not s or not s.get("refresh_token"):
             return
-        body = _build_calendar_event(booking)
-        ev = await asyncio.to_thread(gcal.create_event, s["refresh_token"], s.get("calendarId", "primary"), body)
-        await db.bookings.update_one(
-            {"id": booking["id"]},
+        rt, cal = s["refresh_token"], s.get("calendarId", "primary")
+        eid = doc.get("calendarEventId")
+        if eid:
+            ev = await asyncio.to_thread(gcal.update_event, rt, cal, eid, body)
+        else:
+            ev = await asyncio.to_thread(gcal.create_event, rt, cal, body)
+        await db[collection].update_one(
+            {"id": doc["id"]},
             {"$set": {"calendarEventId": ev.get("id"), "calendarLink": ev.get("htmlLink")}},
         )
     except Exception as e:
-        logger.warning("Calendar event creation failed for %s: %s", booking.get("id"), e)
+        logger.warning("Calendar sync failed for %s: %s", doc.get("id"), e)
+
+
+async def _remove_calendar(collection: str, doc: dict):
+    try:
+        eid = doc.get("calendarEventId")
+        if not eid or not gcal.configured():
+            return
+        s = await db.settings.find_one({"key": gcal.SETTINGS_KEY})
+        if not s or not s.get("refresh_token"):
+            return
+        await asyncio.to_thread(gcal.delete_event, s["refresh_token"], s.get("calendarId", "primary"), eid)
+        await db[collection].update_one({"id": doc["id"]}, {"$unset": {"calendarEventId": "", "calendarLink": ""}})
+    except Exception as e:
+        logger.warning("Calendar delete failed for %s: %s", doc.get("id"), e)
+
+
+async def sync_booking_calendar(booking_id: str):
+    b = await db.bookings.find_one({"id": booking_id})
+    if b:
+        await _sync_calendar("bookings", b, _build_calendar_event(b))
+
+
+async def delete_booking_calendar(booking_id: str):
+    b = await db.bookings.find_one({"id": booking_id})
+    if b:
+        await _remove_calendar("bookings", b)
+
+
+async def sync_job_calendar(job_id: str):
+    j = await db.jobs.find_one({"id": job_id})
+    if j:
+        await _sync_calendar("jobs", j, _build_job_calendar_event(j))
+
+
+async def delete_job_calendar(job_id: str):
+    j = await db.jobs.find_one({"id": job_id})
+    if j:
+        await _remove_calendar("jobs", j)
 
 
 @api_router.get("/calendar/status")
@@ -710,7 +812,7 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
     await db.bookings.insert_one(booking)
     background_tasks.add_task(send_booking_confirmation, dict(booking))
     background_tasks.add_task(send_admin_notification, clean(dict(booking)), "created")
-    background_tasks.add_task(add_booking_to_calendar, dict(booking))
+    background_tasks.add_task(sync_booking_calendar, booking["id"])
     return clean(booking)
 
 
@@ -786,8 +888,11 @@ async def update_status(booking_id: str, data: StatusUpdate, background_tasks: B
     if booking:
         if data.status == "Cancelled":
             background_tasks.add_task(send_admin_notification, clean(booking), "cancelled")
-        elif data.status == "Confirmed":
-            background_tasks.add_task(send_admin_notification, clean(booking), "confirmed")
+            background_tasks.add_task(delete_booking_calendar, booking_id)
+        else:
+            if data.status == "Confirmed":
+                background_tasks.add_task(send_admin_notification, clean(booking), "confirmed")
+            background_tasks.add_task(sync_booking_calendar, booking_id)
     return {"ok": True}
 
 
@@ -925,6 +1030,7 @@ async def _apply_payment_to_booking(txn: dict) -> Optional[dict]:
     }
     await db.bookings.update_one({"id": txn["bookingId"]}, {"$set": update})
     booking.update(update)
+    asyncio.create_task(sync_booking_calendar(txn["bookingId"]))
     return clean(booking)
 
 
@@ -1186,6 +1292,7 @@ async def create_job(data: JobPostInput, background_tasks: BackgroundTasks):
         await db.files.update_many({"id": {"$in": data.photoFileIds}}, {"$set": {"ownerId": job_id}})
     manage_url = f"{site_origin}/job/{job_id}?token={customer_token}"
     background_tasks.add_task(send_job_posted, clean(doc), manage_url)
+    background_tasks.add_task(sync_job_calendar, job_id)
     return {"ok": True, "id": job_id, "token": customer_token, "manageUrl": manage_url}
 
 
@@ -1394,6 +1501,7 @@ async def _apply_payment_to_job(txn: dict) -> Optional[dict]:
         {"jobId": job["id"], "id": {"$ne": txn["bidId"]}}, {"$set": {"status": "declined"}}
     )
     job.update(update)
+    asyncio.create_task(sync_job_calendar(job["id"]))
     return job
 
 
@@ -1447,7 +1555,7 @@ async def _attempt_auto_payout(job: dict) -> dict:
 
 
 @api_router.post("/jobs/{job_id}/confirm-complete")
-async def confirm_complete(job_id: str, token: str = Query(...)):
+async def confirm_complete(job_id: str, background_tasks: BackgroundTasks, token: str = Query(...)):
     job = await db.jobs.find_one({"id": job_id})
     if not job or job.get("customerToken") != token:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -1460,6 +1568,7 @@ async def confirm_complete(job_id: str, token: str = Query(...)):
         {"$set": {"status": "completed", "completedAt": now_iso(), **payout}},
     )
     job.update({"status": "completed", **payout})
+    background_tasks.add_task(sync_job_calendar, job_id)
 
     driver_id = job.get("assignedDriverId")
     if driver_id:
@@ -1596,7 +1705,7 @@ async def customer_dashboard(token: str = Query(...)):
 
 
 @api_router.post("/jobs/{job_id}/cancel")
-async def cancel_job(job_id: str, token: str = Query(...)):
+async def cancel_job(job_id: str, background_tasks: BackgroundTasks, token: str = Query(...)):
     job = await db.jobs.find_one({"id": job_id})
     if not job or job.get("customerToken") != token:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -1613,6 +1722,7 @@ async def cancel_job(job_id: str, token: str = Query(...)):
         update["payoutStatus"] = "cancelled"
     await db.jobs.update_one({"id": job_id}, {"$set": update})
     await db.bids.update_many({"jobId": job_id, "status": "submitted"}, {"$set": {"status": "declined"}})
+    background_tasks.add_task(delete_job_calendar, job_id)
     assigned_id = job.get("assignedDriverId")
     if assigned_id:
         driver = await db.drivers.find_one({"id": assigned_id})
