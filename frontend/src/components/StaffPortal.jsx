@@ -106,9 +106,9 @@ export default function StaffPortal() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="max-w-2xl">
           <p className="text-bright font-semibold uppercase tracking-wider text-sm">Staff Portal</p>
-          <h2 className="mt-2 font-heading font-extrabold text-3xl sm:text-4xl text-navy">
+          <h1 className="mt-2 font-heading font-extrabold text-3xl sm:text-4xl text-navy">
             Staff login &amp; booking dashboard
-          </h2>
+          </h1>
           <p className="mt-4 text-ink/70">
             Staff can view all bookings, update statuses, block vehicles and check availability.
             Authentication is handled securely server-side with JWT.

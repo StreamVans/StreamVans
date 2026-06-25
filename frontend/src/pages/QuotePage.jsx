@@ -11,7 +11,7 @@ export default function QuotePage() {
   return (
     <section className="pt-32 pb-20 section-soft min-h-screen">
       <div className="max-w-5xl mx-auto px-4 sm:px-6">
-        <SectionHeading eyebrow="Free Quote" title="Get your instant quote" subtitle="Fill in a few details and we'll email a tailored, no-obligation quote to you." />
+        <SectionHeading as="h1" eyebrow="Free Quote" title="Get your instant quote" subtitle="Fill in a few details and we'll email a tailored, no-obligation quote to you." />
         <div className="mt-10 grid lg:grid-cols-[1.5fr_1fr] gap-8 items-start">
           <div className="reveal"><QuoteForm /></div>
           <aside className="reveal bg-white rounded-2xl border border-slate-100 shadow-card p-6">

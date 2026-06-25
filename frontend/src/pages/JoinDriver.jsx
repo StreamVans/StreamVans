@@ -9,7 +9,7 @@ import { DRIVER_DOCS, VEHICLE_TYPES, saveDriverSession, PRIVACY_NOTICE } from ".
 const inputCls = "rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-bright focus:ring-2 focus:ring-bright/20 transition-shadow w-full";
 
 export default function JoinDriver() {
-  useSeo("Join StreamVans as a Verified Driver or Transport Partner", "Drivers, van owners, removal teams and transport companies can apply to join the StreamVans partner network for free.", "/join-driver");
+  useSeo("Become a Driver or Transport Partner | StreamVans", "Drivers, van owners, removal teams and transport companies can apply to join the StreamVans partner network for free.", "/join-driver");
   const navigate = useNavigate();
   const [form, setForm] = useState({
     name: "", email: "", phone: "", password: "",

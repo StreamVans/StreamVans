@@ -18,6 +18,23 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-06-25 (fork) — SEO audit quick wins (Health 92/100, 0 errors)
+- Ran Semrush SEO audit (gb) on streamvans.com. Applied all "quick win" on-page fixes:
+  - **Missing H1 fixed** on `/quote`, `/contact`, `/staff` — added a single descriptive H1
+    (SectionHeading now accepts an `as` prop defaulting to "h2"; QuotePage passes `as="h1"`;
+    Contact.jsx & StaffPortal.jsx main heading h2→h1). Verified 1 H1 each.
+  - **Homepage `<title>` shortened** 89→58 chars: "StreamVans | UK Removals, Van Hire & Transport Marketplace".
+  - **H1/title duplication removed** on `/post-job` ("Post a Removal or Transport Job | StreamVans")
+    and `/join-driver` ("Become a Driver or Transport Partner | StreamVans") — titles now differ from H1.
+  - **Low word count fixed** on area pages: added rich AREA_DETAILS for the 5 missing cities
+    (angus, glasgow, inverness, falkirk, kirkcaldy) + a new always-rendered ~190-word SEO content
+    block in AreaDetail (data-testid `area-seo-content`) referencing the area name. Expanded `/contact` copy.
+- Verified via screenshots + DOM h1/title checks on /quote, /areas/glasgow, /contact, /staff, /post-job, /join-driver.
+- NOT fixable in code (explained to user): low text-to-HTML ratio across all pages (inherent to the
+  client-side React SPA — needs SSR/prerendering); unminified `assets.emergent.sh/...emergent-main.js`
+  (platform asset); www vs non-www duplication (DNS/host canonical/redirect); llms.txt formatting.
+
+
 ### 2026-06-24 (fork) — Code-quality report triage + 7-point verification
 - **Applied ONLY safe fixes** from the user's automated code-quality report (Msg 593):
   - `ServicePage.jsx` FAQ list now uses the question text as the React `key` (was array index). Verified render OK.

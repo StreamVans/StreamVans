@@ -9,10 +9,17 @@ export default function Contact() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-2 gap-12 items-center relative">
         <div className="text-white">
           <p className="text-sky font-semibold uppercase tracking-wider text-sm">Ready to Book?</p>
-          <h2 className="mt-2 font-heading font-extrabold text-3xl sm:text-4xl">Contact StreamVans Ltd</h2>
+          <h1 className="mt-2 font-heading font-extrabold text-3xl sm:text-4xl">Contact StreamVans Ltd</h1>
           <p className="mt-4 text-white/85 max-w-lg">
             Call, WhatsApp or book online for removals, logistics, van hire and vehicle
-            rental services across the UK.
+            transport services across Dundee, Scotland and the whole of the UK. Our team is
+            on hand to answer questions, arrange same-day collections and help you choose the
+            right service for your move.
+          </p>
+          <p className="mt-3 text-white/80 max-w-lg text-sm">
+            Prefer to compare prices first? Get an instant online quote or post your job and
+            receive competitive bids from verified StreamVans drivers. Every booking is fully
+            insured, transparently priced and backed by our customer protection promise.
           </p>
           <div className="mt-8 flex flex-wrap gap-4">
             <a href={`tel:${BRAND.phone.replace(/\s/g, "")}`} className="btn-shimmer inline-flex items-center gap-2 bg-white text-brand font-semibold px-6 py-3.5 rounded-xl shadow-brand">

@@ -73,6 +73,14 @@ export function AreaDetail() {
           </div>
         </section>
       )}
+      <section className="py-14 bg-white" data-testid="area-seo-content">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 space-y-4 text-ink/75 leading-relaxed reveal">
+          <h2 className="font-heading font-extrabold text-2xl sm:text-3xl text-navy">Removals, van hire &amp; logistics in {area.name}</h2>
+          <p>Looking for reliable removals, van hire or logistics in {area.name}? StreamVans connects you with fully insured, professionally vetted drivers and removal crews covering {area.name} and the surrounding area. Whether you're moving a single item, a one-bedroom flat or a full family home, you can get an instant online quote or post your job and let our verified drivers bid for it — so you always get a competitive price.</p>
+          <p>Every StreamVans move in {area.name} is backed by Goods in Transit and Public Liability insurance, transparent pricing with no hidden fees, and live tracking once your driver is on the way. Our crews are used to stairs, tight access and long carries, and can dismantle and reassemble beds, wardrobes and flat-pack furniture on request.</p>
+          <p>As well as house and flat removals, we offer same-day single-item delivery, business and multi-drop logistics, vehicle transport and self-drive van hire throughout {area.name}. Book online in minutes, pay securely by card, Apple Pay, Google Pay or bank transfer, and our team will confirm your {area.name} booking and keep you updated every step of the way.</p>
+        </div>
+      </section>
       <section className="py-20 sm:py-24 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-[1.4fr_1fr] gap-12">
           <div>

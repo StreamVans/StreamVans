@@ -11,7 +11,7 @@ const inputCls = "rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text
 const errCls = "rounded-lg border border-red-400 bg-white px-3.5 py-2.5 text-sm text-ink outline-none focus:border-red-500 focus:ring-2 focus:ring-red-400/20 w-full";
 
 export default function PostJob() {
-  useSeo("Post Your Removal, Logistics or Vehicle Transport Job", "Post a job and receive bids from verified StreamVans drivers and transport partners.", "/post-job");
+  useSeo("Post a Removal or Transport Job | StreamVans", "Post a job and receive bids from verified StreamVans drivers and transport partners.", "/post-job");
   const prefill = useLocation().state || {};
   const [form, setForm] = useState({
     jobType: JOB_TYPES[0], pickupFull: prefill.pickupFull || "", deliveryFull: prefill.deliveryFull || "",

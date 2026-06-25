@@ -17,7 +17,7 @@ import FutureOfTransport from "../components/home/FutureOfTransport";
 
 export default function Home() {
   useSeo(
-    "StreamVans | UK Transport & Logistics Marketplace — Removals, Van Hire & Vehicle Transport",
+    "StreamVans | UK Removals, Van Hire & Transport Marketplace",
     "StreamVans is the UK's trusted transport marketplace. Post a job and get competitive quotes from verified drivers for removals, logistics, vehicle transport and van hire across the UK.",
     "/"
   );
