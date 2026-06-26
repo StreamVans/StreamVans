@@ -1,0 +1,64 @@
+# StreamVans — Product Requirements (living doc)
+
+## Original problem statement
+Build ONE platform with three role-based portals (Customer, Driver, Staff/Admin) for a UK
+logistics & transport marketplace (StreamVans Ltd): removals, logistics, single-item, vehicle
+transport, van hire, driving-school cars, and a driver marketplace. Flow: customer books/posts →
+staff verifies/assigns driver → driver accepts/bids → customer pays 30% deposit → booking syncs to
+info@streamvans.com calendar → WhatsApp/SMS/email updates → staff tracks everything. 5% commission
+from drivers. Content/branding copied from streamvans.com (source of truth).
+
+## User choices (locked)
+- All three roles equal priority, in ONE Expo app, selected at login.
+- JWT email/password auth with role selection (customer/driver self-register; staff seeded).
+- Payments: full UI/flow but MOCKED (no real charge).
+- Comms: WhatsApp via deep-links; email/SMS/Google-Calendar MOCKED into admin inbox.
+- Quotes: simple deterministic formula (+ VAT 20%, 30% deposit).
+
+## Source-of-truth facts (from streamvans.com)
+StreamVans Ltd · ☎ 01382 699 500 · WhatsApp +44 7555 707685 · info@streamvans.com ·
+Trading: Dundee · Reg. office: 66 Paul Street, London EC2A 4NA · Co. No. 17031132 ·
+Brand: royal blue + navy (green=confirm, orange=driver). 5% commission / 95% driver. Deposit model.
+Insurance: GIT £10,000, Cargo £15,000/load, Public Liability £5m.
+
+## Architecture
+- Frontend: Expo Router (React Native). Route groups: (auth), (customer), (driver), (admin) + shared /legal/[slug].
+  AuthContext + token in secure storage. UI kit in src/components, theme in src/theme, content in src/constants.
+- Backend: FastAPI + MongoDB (motor), JWT (argon2/pwdlib). All routes under /api. UUID ids, _id excluded.
+- Collections: users, driver_profiles, bookings (type=direct|marketplace), bids, reviews, payments,
+  support_messages, calendar_events.
+
+## Personas
+1. Customer — books/quotes/pays deposit/tracks, posts marketplace jobs, compares bids, reviews.
+2. Driver — onboards (docs+DVLA+availability), bids/accepts jobs, POD, earnings (5%/95%).
+3. Staff/Admin — dashboard, assign/manage bookings, verify drivers, payments/payouts, inbox+calendar, reports.
+
+## Implemented — 2026-06-26 (MVP, all three roles)
+- Auth: register/login, role-based redirect & route guards. Demo quick-login chips.
+- Customer: home (services/fleet/how-it-works/trust/areas from website), instant quote (VAT/deposit),
+  booking flow + mock deposit payment, tracking timeline, marketplace post + bids + accept (privacy unlock),
+  reviews, contact (WhatsApp/call/email), legal pages, account with real company details.
+- Driver: jobs feed (available + mine), bidding, accept direct jobs, start + complete with POD photos+signature,
+  earnings dashboard (gross/commission/net/payout), verification (doc upload base64, DVLA, availability), pending banner.
+- Admin: dashboard KPIs + reports + calendar preview, bookings management (assign/status), driver verification
+  (per-doc approve/reject + overall), payments + mark payout + summary, inbox (messages + reply + calendar events).
+- Mocked: Stripe deposit, email/SMS, Google Calendar, WhatsApp deep-links → all surfaced in admin.
+- Tested: 25/26 backend pytest pass; admin-verify null-doc 500 FIXED; status whitelist added; register _id leak FIXED.
+
+## Backlog
+### P0 (next)
+- Real Stripe Connect (live 30% deposit + 5% commission split + driver payouts) — replace mock PaymentSheet.
+- Real Google Calendar API sync to info@streamvans.com (replace local calendar_events).
+### P1
+- Twilio WhatsApp Business + SMS, SendGrid email — true 2-way into admin inbox (webhooks).
+- Live driver location tracking + map (native build) on the customer tracking screen.
+- Right-to-work checks workflow; document expiry reminders.
+### P2
+- Multi-drop logistics legs; balance payment collection; refund/cancellation fee automation.
+- Staff sub-roles (dispatcher/finance/customer-service) with scoped permissions.
+- Admin-editable service content (CMS) to keep app ↔ website in sync.
+
+## Next tasks
+1. Integrate real Stripe Connect (needs keys) for deposits, commission and payouts.
+2. Wire Google Calendar API for confirmed bookings.
+3. Add Twilio/SendGrid for real WhatsApp/SMS/email into the admin inbox.

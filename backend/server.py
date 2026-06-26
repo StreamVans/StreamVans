@@ -669,7 +669,11 @@ async def admin_assign(booking_id: str, payload: AssignIn, user=Depends(require_
 
 @api.post("/admin/bookings/{booking_id}/status")
 async def admin_set_status(booking_id: str, body: Dict[str, str], user=Depends(require_roles("staff"))):
-    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": body.get("status"), "updated_at": now_iso()}})
+    status_val = body.get("status")
+    allowed = {"pending", "quoted", "open", "deposit_paid", "assigned", "en_route", "completed", "cancelled"}
+    if status_val not in allowed:
+        raise HTTPException(400, "Invalid status")
+    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": status_val, "updated_at": now_iso()}})
     return {"ok": True}
 
 
@@ -680,10 +684,21 @@ async def admin_drivers(user=Depends(require_roles("staff"))):
 
 @api.post("/admin/drivers/{driver_id}/verify")
 async def admin_verify(driver_id: str, payload: VerifyIn, user=Depends(require_roles("staff"))):
+    profile = await db.driver_profiles.find_one({"user_id": driver_id})
+    if not profile:
+        raise HTTPException(404, "Driver not found")
     upd: Dict[str, Any] = {"status": payload.decision}
     if payload.documents:
+        # Rebuild the whole documents map to avoid dotted-path conflicts when a
+        # slot is still null (e.g. never uploaded).
+        docs = dict(profile.get("documents") or {})
         for dt, st in payload.documents.items():
-            upd[f"documents.{dt}.status"] = st
+            existing = docs.get(dt)
+            existing = dict(existing) if isinstance(existing, dict) else {"image": None, "note": None}
+            existing["status"] = st
+            existing["updated_at"] = now_iso()
+            docs[dt] = existing
+        upd["documents"] = docs
     await db.driver_profiles.update_one({"user_id": driver_id}, {"$set": upd})
     return {"ok": True}
 
