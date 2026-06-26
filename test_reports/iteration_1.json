@@ -1,0 +1,54 @@
+{
+  "summary": "First-iteration full review of StreamVans (Expo + FastAPI + Mongo). Backend: 25/26 pytest cases pass on https://streamvans-platform.preview.emergentagent.com/api. Auth (register/login/me, role guards), instant quote math (VAT 20%, deposit 30%), customer bookings + deposit + review, marketplace post-job/bid/accept (incl. privacy unlock after deposit), driver onboarding (DVLA/availability/document upload), driver accept->start->complete with PoD, driver earnings (5% commission, 95% net), admin dashboard KPIs, bookings assign/status, payments+payout, support inbox+reply, calendar and reports — all green. One backend bug found and reproduced: POST /api/admin/drivers/{id}/verify with documents map returns 500 when the driver was seeded with documents.<type> set to null (Tom). Fixed one bug live: POST /api/auth/register was returning 500 because Mongo ObjectId was leaking into the response — applied a one-line _id pop. Frontend mobile (390x844) loads cleanly via Expo web preview; Welcome → Sign-in → all three demo chips (customer/driver/admin) route to correct home with seeded data; new-booking flow exposes rich testIDs (service-*, pickup-addr/pc, drop-*, date-*, time-*, get-quote). No deprecated Expo packages detected (no expo-av/expo-barcode-scanner/expo-background-fetch). No React Native red screens observed.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/admin/drivers/{driver_id}/verify", "issue": "Returns 500 (pymongo WriteError 'Cannot create field status in element {licence: null}') when seeded driver has documents.<type>=null. The verify path uses dotted-path update like documents.licence.status which fails on null parents. Repro: login admin, POST verify {decision:'pending', documents:{licence:'approved'}} for tom@streamvans.com. Fix: either initialize all documents.<type> as {status:'pending', image:null,...} in seed for Tom and on driver_profile creation, or in admin_verify build a $set per-document by overwriting the whole sub-doc when current value is null. Reference: /app/backend/server.py:680-687 + seed at /app/backend/server.py:772-778.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/auth/register", "issue": "(Already fixed by tester) was returning 500 because Mongo ObjectId got included in the user response. Added doc.pop('_id', None) after insert_one. Reference: /app/backend/server.py:275"},
+      {"endpoint": "POST /api/admin/bookings/{id}/status", "issue": "Accepts any string for status (no whitelist against TIMELINE). Consider validating against TIMELINE to prevent invalid states."},
+      {"endpoint": "GET /api/admin/payments summary", "issue": "summary['deposits'] only counts payment.type=='deposit' but accept-bid path also creates type='deposit' — consistent, however 'balance' type is referenced in dashboard revenue_week but never created anywhere (no balance-payment endpoint exists). Revenue_week will undercount real revenue once balances are introduced. Reference: /app/backend/server.py:640."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Welcome", "issues": ["Looks clean and on-brand (navy/blue). Touch targets meet 44px."]},
+      {"screen": "Customer Home", "issues": ["Headline 'Get an instant quote' card is the primary CTA — clear; service tiles render with proper spacing."]}
+    ],
+    "react_native_issues": [
+      {"component": "global", "issue": "Console warning: 'shadow*' style props are deprecated. Use 'boxShadow'. Appears at app boot. Non-blocking but should be migrated. Reference: any StyleSheet using shadowColor/shadowOffset/shadowOpacity/shadowRadius across /app/frontend (search shadow*)."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_streamvans_api.py",
+    "/app/test_reports/pytest/streamvans_results.xml"
+  ],
+  "action_items": [
+    "Fix admin_verify 500: when documents.<type> is null, replace whole sub-doc instead of setting nested path. Simplest: in admin_verify, fetch profile, mutate documents dict in Python, then $set documents=updated_dict. Also pre-initialize all DOC_TYPES with status placeholders in seed for Tom and in /auth/register driver flow.",
+    "Add status enum/whitelist validation to /api/admin/bookings/{id}/status (allow only TIMELINE values + 'cancelled').",
+    "Implement balance payment recording (currently revenue_week formula expects a 'balance' payment type but no endpoint emits it) or remove 'balance' from the revenue computation.",
+    "Migrate any StyleSheet using shadow* props to boxShadow (RN/Web deprecation warning seen in console)."
+  ],
+  "critical_code_review_comments": [
+    "/app/backend/server.py is ~840 lines; consider splitting routers (auth/quote/booking/driver/admin) when it exceeds 1000 lines.",
+    "register() previously leaked Mongo ObjectId — pattern of relying on insert_one mutating the dict in-place is fragile; prefer constructing the response from a sanitized copy before insert_one.",
+    "admin_verify mixes 'decision' (status) with per-document status under one VerifyIn; documents updates only work if sub-doc exists. Refactor to safe replace pattern.",
+    "Driver privacy mask uses split(' ')[0] for first-name — good. customer_phone/email is masked for drivers pre-deposit; verified.",
+    "Quote math, VAT 20%, deposit 30%, commission 5% are correctly applied across compute_quote and driver_earnings.",
+    "No input validation on review rating range (1-5) — accepts any int.",
+    "Seed is idempotent only on admin presence; if admin exists, no other seeding occurs (acceptable for current scope)."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (added doc.pop('_id', None) after user insert in register to fix ObjectId serialization 500)",
+    "/app/backend/tests/__init__.py (new)",
+    "/app/backend/tests/test_streamvans_api.py (new, 26 tests covering all required flows)"
+  ],
+  "success_rate": {"backend": "96% (25/26)", "frontend": "Smoke-pass: 3/3 role logins, new-booking screen renders with testIDs, no red screens"},
+  "seed_data_creation": "Tests create TEST_-prefixed customers, drivers, bookings, jobs, bids, payouts, support messages on the live preview DB. No production data modified. Demo seed users (admin/customer/driver/tom) already provisioned by backend startup.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use creds in problem statement; backend URL is EXPO_PUBLIC_BACKEND_URL (not EXPO_BACKEND_URL). Run: pytest /app/backend/tests/test_streamvans_api.py -v. Known failing test: TestAdmin::test_verify_driver until main agent fixes the admin verify 500 (pre-existing null documents). For frontend, demo chips have data-testid=demo-customer/demo-driver/demo-admin; new-booking exposes service-*, pickup-addr/pc, drop-addr/pc, date-YYYY-MM-DD, get-quote testIDs.",
+  "rca_of_issue": "admin_verify 500 RCA: driver_profiles seed for Tom sets documents.<type> to null for everything except licence/insurance (see server.py lines 772-778). MongoDB dotted-path $set cannot create a sub-field inside a null leaf, hence WriteError code 28. Repro: as admin POST /api/admin/drivers/<tom_user_id>/verify { decision:'pending', documents:{ 'licence':'approved' } } -> 500. Mitigation: initialize each document slot as {status:'pending', image:null, note:null, updated_at:<iso>} in seed and in register-driver flow; OR in admin_verify, $set the whole 'documents' object after merging in Python."
+}
