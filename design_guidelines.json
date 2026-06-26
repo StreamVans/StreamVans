@@ -1,0 +1,124 @@
+{
+  "app_name": "StreamVans",
+  "personality": "1 iOS-Native Clean",
+  "personality_one_liner": "Professional, efficient, and trustworthy operations-focused logistics platform blending B2C clarity with B2B utility.",
+  "color": {
+    "surface": { "light": "#FFFFFF", "dark": "#121212" },
+    "onSurface": { "light": "#111827", "dark": "#F9FAFB" },
+    "surfaceSecondary": { "light": "#F3F4F6", "dark": "#1F2937" },
+    "onSurfaceSecondary": { "light": "#374151", "dark": "#D1D5DB" },
+    "surfaceTertiary": { "light": "#E5E7EB", "dark": "#374151" },
+    "onSurfaceTertiary": { "light": "#4B5563", "dark": "#9CA3AF" },
+    "surfaceInverse": { "light": "#111827", "dark": "#F9FAFB" },
+    "onSurfaceInverse": { "light": "#F9FAFB", "dark": "#111827" },
+    "brand": { "light": "#FF5A00", "dark": "#FF7A33" },
+    "brandPrimary": { "light": "#FF5A00", "dark": "#FF7A33" },
+    "onBrandPrimary": { "light": "#FFFFFF", "dark": "#FFFFFF" },
+    "brandSecondary": { "light": "#1C1C1E", "dark": "#E5E5EA" },
+    "onBrandSecondary": { "light": "#FFFFFF", "dark": "#1C1C1E" },
+    "brandTertiary": { "light": "#FFF0E5", "dark": "#4A1A00" },
+    "onBrandTertiary": { "light": "#CC4800", "dark": "#FF8A4C" },
+    "success": { "light": "#10B981", "dark": "#059669" },
+    "onSuccess": { "light": "#FFFFFF", "dark": "#FFFFFF" },
+    "warning": { "light": "#F59E0B", "dark": "#D97706" },
+    "onWarning": { "light": "#FFFFFF", "dark": "#FFFFFF" },
+    "error": { "light": "#EF4444", "dark": "#DC2626" },
+    "onError": { "light": "#FFFFFF", "dark": "#FFFFFF" },
+    "info": { "light": "#111827", "dark": "#F9FAFB" },
+    "onInfo": { "light": "#F9FAFB", "dark": "#111827" },
+    "border": { "light": "#E5E7EB", "dark": "#374151" },
+    "borderStrong": { "light": "#D1D5DB", "dark": "#4B5563" },
+    "divider": { "light": "#F3F4F6", "dark": "#1F2937" }
+  },
+  "typography": {
+    "displayFontFamily": "Plus Jakarta Sans",
+    "textFontFamily": "Geist",
+    "scale": { "sm": 12, "base": 14, "lg": 16, "xl": 20, "2xl": 24 }
+  },
+  "spacing": { 
+    "rule": "Generous padding around content. Forms use labels above inputs. Cards fill horizontal space. Primary CTAs are sticky at the bottom.", 
+    "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "2xl": 32, "3xl": 48 
+  },
+  "radius_tokens": { "sm": 6, "md": 12, "lg": 20, "pill": 999 },
+  "shadow_tier": "1",
+  "navigation": "bottom_tabs",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": true,
+    "do's": ["Sticky headers over scrolling content", "Bottom tab bar", "Featured/hero cards with imagery underneath", "Floating action buttons (FAB) over brandTertiary tint"],
+    "dont's": ["Every list row", "Form fields", "Dense data screens in the Admin Dashboard"]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    { 
+      "name": "Auth & Role Selection", 
+      "purpose": "Log in and select operational portal (Customer, Driver, Admin).", 
+      "states": { "loading": "Centered spinner", "empty": "N/A", "error": "Toast or inline text" },
+      "layout": "Clean split screen or tiered cards. Large selectable cards for Customer, Driver, and Staff/Admin. Each card uses brandTertiary background when selected with a borderStrong outline."
+    },
+    { 
+      "name": "Customer Home & Booking", 
+      "purpose": "Discover services and initialize a booking/quote.", 
+      "states": { "loading": "Skeleton of grid cards", "empty": "N/A", "error": "Retry connection button" },
+      "layout": "Hero card at the top with a brand backdrop and prompt to get an instant quote. Below: 2-column grid for services (Removals, Single Item, Logistics, etc.) wrapped with space-between. Sticky primary CTA 'Post a Job' at the bottom."
+    },
+    { 
+      "name": "Customer Tracking", 
+      "purpose": "Track live status of the booking with visual milestones.", 
+      "states": { "loading": "Map skeleton", "empty": "No active jobs illustration", "error": "Cannot load tracking data" },
+      "layout": "Map-first approach. Map takes top 50%. A glassmorphic bottom sheet overlaps, containing a step-by-step vertical timeline (Pending -> Quoted -> Assigned -> En route -> Completed). Large WhatsApp quick-action buttons for driver comms."
+    },
+    { 
+      "name": "Driver Home & Jobs Feed", 
+      "purpose": "Dashboard for current earnings, active job checklist, and bidding on new jobs.", 
+      "states": { "loading": "Skeleton feed", "empty": "Illustration of empty road - 'No jobs available in your area'", "error": "Failed to load jobs feed" },
+      "layout": "Top section: Earnings dashboard widget with large typographic numbers. Below: Feed of available jobs. Each job is a single-column card with pickup/dropoff postcode, distance, and a prominent 'Bid/Accept' button."
+    },
+    { 
+      "name": "Driver Verification", 
+      "purpose": "Upload and track compliance documents.", 
+      "states": { "loading": "Loading document statuses", "empty": "Start verification prompt", "error": "Upload failed alert" },
+      "layout": "List-based UI. Each requirement (Licence, MOT, Insurance) is a row with an icon and trailing status badge (Pending = warning, Approved = success, Rejected = error). Tapping a row opens a bottom sheet to upload photos/docs."
+    },
+    { 
+      "name": "Admin Dashboard", 
+      "purpose": "Monitor business KPIs, active fleet, and urgent items.", 
+      "states": { "loading": "Skeleton KPI blocks", "empty": "N/A", "error": "Data fetch error" },
+      "layout": "Glanceable metrics using large typography. 2-column grid for KPIs (Fleet Utilization, Unpaid Deposits, Pending Quotes). Use trend arrows. Below: A list of urgent alerts or unverified drivers requiring attention."
+    }
+  ],
+  "images": {
+    "hero_van": { 
+      "url": "https://images.pexels.com/photos/11932102/pexels-photo-11932102.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "alt": "Aerial view of a yellow van on a highway" 
+    },
+    "warehouse_backdrop": { 
+      "url": "https://images.unsplash.com/photo-1587293852726-70cdb56c2866?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzV8MHwxfHNlYXJjaHwxfHxsb2dpc3RpY3MlMjB3YXJlaG91c2V8ZW58MHx8fHwxNzgyNTA4NzU5fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Logistics warehouse boxes" 
+    },
+    "driver_profile_placeholder": { 
+      "url": "https://images.unsplash.com/photo-1758521961423-4be1426fa337?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDZ8MHwxfHNlYXJjaHwxfHxkcml2ZXIlMjBzbWlsaW5nJTIwbG9va2luZyUyMGF0JTIwcGhvbmV8ZW58MHx8fHwxNzgyNTA4NzU5fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Driver looking at mobile phone" 
+    }
+  },
+  "instructions_to_main_agent": [
+    "Implement three independent bottom tab navigators. Route the user to the correct navigator upon login based on their selected role (Customer, Driver, Admin).",
+    "Strictly follow the color palette. Do NOT use blue, navy, indigo, or purple anywhere. Use brandPrimary (#FF5A00 Safety Orange) for primary CTAs and active states.",
+    "For the Customer Tracking screen, build a vertical timeline component. Map out the statuses clearly with leading icons or dots and vertical divider lines connecting them.",
+    "For the Driver Verification screen, implement reusable status badges (Success, Warning, Error) tied to the document state.",
+    "For the Admin Dashboard, construct a 'KPI Card' component that takes a label, a large number, and an optional trend indicator.",
+    "Ensure all primary action buttons (like 'Post Job', 'Bid', 'Accept') placed over scrolling content are wrapped in a container pinned to the bottom (safe area), ensuring they are always reachable.",
+    "Whenever text is placed over imagery (e.g., hero_van or warehouse_backdrop), implement a vertical linear-gradient scrim (transparent to surfaceInverse) to guarantee WCAG AA contrast."
+  ]
+}
