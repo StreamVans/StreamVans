@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { Menu, X, Phone, Mail, MessageCircle, ChevronDown, FileText } from "lucide-react";
+import { Menu, X, Phone, Mail, MessageCircle, ChevronDown, FileText, CalendarCheck } from "lucide-react";
 import { BRAND } from "../../mock";
 import { BUSINESS_INFO } from "../../content";
 
@@ -120,6 +120,7 @@ export default function Header() {
           </nav>
 
           <div className="hidden xl:flex items-center gap-2.5 shrink-0">
+            <Link to="/book" data-testid="nav-instant-booking" className="inline-flex items-center gap-1.5 bg-brand hover:bg-navy text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"><CalendarCheck className="h-4 w-4" /> Instant Booking</Link>
             <Link to="/post-job" data-testid="nav-post-job" className="inline-flex items-center gap-1.5 bg-bright hover:bg-brand text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"><FileText className="h-4 w-4" /> Post a Job</Link>
             <Link to="/quote" data-testid="nav-get-quote" className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors">Get Instant Quote</Link>
           </div>
@@ -145,7 +146,8 @@ export default function Header() {
                 <NavLink key={n.label} to={n.to} end={n.to === "/"} onClick={() => setOpen(false)} className="py-3 text-ink/80 font-medium border-b border-slate-50">{n.label}</NavLink>
               )
             )}
-            <div className="flex gap-2 mt-3">
+            <Link to="/book" onClick={() => setOpen(false)} data-testid="mobile-instant-booking" className="mt-3 inline-flex items-center justify-center gap-1.5 bg-brand text-white font-semibold px-4 py-3 rounded-lg"><CalendarCheck className="h-4 w-4" /> Instant Booking</Link>
+            <div className="flex gap-2 mt-2">
               <Link to="/post-job" onClick={() => setOpen(false)} className="flex-1 inline-flex items-center justify-center gap-1.5 bg-bright text-white font-semibold px-4 py-3 rounded-lg">Post a Job</Link>
               <Link to="/quote" onClick={() => setOpen(false)} className="flex-1 inline-flex items-center justify-center gap-1.5 bg-emerald-600 text-white font-semibold px-4 py-3 rounded-lg">Get Quote</Link>
             </div>

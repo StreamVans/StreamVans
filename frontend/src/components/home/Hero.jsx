@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, FileText, Truck } from "lucide-react";
+import { ArrowRight, FileText, Truck, CalendarCheck } from "lucide-react";
 
 const HERO_FLEET = "/fleet/sv-fleet.jpg";
 
@@ -19,6 +19,9 @@ export default function Hero() {
             Connect with verified drivers, movers, and transport providers for removals, logistics, vehicle transport, and van hire across the UK.
           </p>
           <div className="mt-9 flex flex-wrap justify-center gap-3">
+            <Link to="/book" data-testid="hero-cta-book" className="inline-flex items-center gap-2 bg-brand hover:bg-navy text-white font-semibold px-6 py-3.5 rounded-lg shadow-lg shadow-blue-900/20 transition-colors">
+              <CalendarCheck className="h-5 w-5" /> Instant Booking
+            </Link>
             <Link to="/quote" data-testid="hero-cta-quote" className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-6 py-3.5 rounded-lg shadow-lg shadow-emerald-900/20 transition-colors">
               Get Instant Quote <ArrowRight className="h-5 w-5" />
             </Link>
