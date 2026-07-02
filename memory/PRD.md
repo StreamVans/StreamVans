@@ -18,6 +18,14 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-07-02 (fork) — Driver dashboard "no jobs / Stripe fails" — RESOLVED (not a code bug)
+- User reported verified drivers see no jobs and Stripe payout setup fails on prod (streamvans.com).
+- Diagnosis (confirmed by iteration_14.json + user screenshot): preview flow passes 100% end-to-end.
+  (1) Empty "Available (0)" is the correct empty state — production DB is separate & has no posted jobs yet.
+  (2) "Set up payouts" generates a valid connect.stripe.com URL; failure is on Stripe's hosted onboarding
+      page = live-mode Connect config (needs live sk_live_ key, Connect enabled, platform profile complete).
+- User chose option (a): no code changes needed. Marked resolved.
+
 ### 2026-07-02 (fork) — Staff Job Posts: complete / assign / delete
 - Vehicle capacity changed 4 → 1 per resource per slot (`DEFAULT_CAPACITY` in pricing.py).
 - Staff portal **Job Posts** tab now has per-job admin actions:
