@@ -1805,6 +1805,66 @@ async def admin_job_bids(job_id: str, _: dict = Depends(require_staff)):
     return await _bids_for_job(job_id)
 
 
+class AdminAssignInput(BaseModel):
+    driverId: str
+
+
+@api_router.post("/admin/jobs/{job_id}/complete")
+async def admin_complete_job(job_id: str, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") == "completed":
+        raise HTTPException(status_code=400, detail="Job is already completed.")
+    if job.get("status") == "cancelled":
+        raise HTTPException(status_code=400, detail="A cancelled job can't be completed.")
+    payout = {}
+    if job.get("paymentStatus") == "paid" and job.get("assignedDriverId"):
+        payout = await _attempt_auto_payout(job)
+    await db.jobs.update_one({"id": job_id}, {"$set": {"status": "completed", "completedAt": now_iso(), **payout}})
+    job.update({"status": "completed", **payout})
+    background_tasks.add_task(sync_job_calendar, job_id)
+    driver_id = job.get("assignedDriverId")
+    if driver_id and job.get("paymentStatus") == "paid":
+        await db.drivers.update_one(
+            {"id": driver_id},
+            {"$inc": {"completedJobs": 1, "totalEarnings": round(float(job.get("driverEarnings") or 0), 2)}},
+        )
+    return {"ok": True, "status": "completed", "payoutStatus": payout.get("payoutStatus")}
+
+
+@api_router.post("/admin/jobs/{job_id}/assign")
+async def admin_assign_job(job_id: str, data: AdminAssignInput, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") in ("completed", "cancelled"):
+        raise HTTPException(status_code=400, detail="Can't assign a completed or cancelled job.")
+    driver = await db.drivers.find_one({"id": data.driverId})
+    if not driver:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    update = {"assignedDriverId": data.driverId, "assignedAt": now_iso()}
+    if job.get("status") == "open":
+        update["status"] = "accepted"
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    job.update(update)
+    background_tasks.add_task(sync_job_calendar, job_id)
+    return {"ok": True, "assignedTo": driver.get("name")}
+
+
+@api_router.delete("/admin/jobs/{job_id}")
+async def admin_delete_job(job_id: str, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("payoutStatus") in ("held", "due"):
+        raise HTTPException(status_code=400, detail="This job has customer funds in escrow. Release the payout or issue a refund before deleting.")
+    await delete_job_calendar(job_id)
+    await db.jobs.delete_one({"id": job_id})
+    await db.bids.delete_many({"jobId": job_id})
+    return {"ok": True}
+
+
 @api_router.get("/admin/payouts")
 async def admin_payouts(_: dict = Depends(require_staff)):
     """Jobs with funds in escrow: 'held' (in progress) or 'due' (completed, awaiting payout)."""

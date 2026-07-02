@@ -18,6 +18,20 @@ payments (Stripe + bank transfer), email notifications, and a secure staff porta
 - Phone 01382 699 500 · WhatsApp +44 7538 012312 / +44 7555 707685 · info@streamvans.com
 
 ## CHANGELOG
+### 2026-07-02 (fork) — Staff Job Posts: complete / assign / delete
+- Vehicle capacity changed 4 → 1 per resource per slot (`DEFAULT_CAPACITY` in pricing.py).
+- Staff portal **Job Posts** tab now has per-job admin actions:
+  - **Mark Completed** — `POST /api/admin/jobs/{id}/complete` (sets completed + completedAt; auto-payout
+    + driver stats when the job was paid & assigned; syncs calendar).
+  - **Assign** — `POST /api/admin/jobs/{id}/assign` {driverId} — assign any verified driver (dropdown);
+    open jobs move to "accepted"; syncs calendar.
+  - **Delete** — `DELETE /api/admin/jobs/{id}` — removes the job + its bids + calendar event; blocked
+    (400) if funds are still in escrow (payoutStatus held/due) to prevent orphaned escrow.
+- Frontend: `JobsAdmin.jsx` action bar (driver select + Assign, Mark Completed, Delete-with-confirm),
+  shows assigned driver name; api helpers `adminCompleteJob/adminAssignJob/adminDeleteJob`.
+- Verified end-to-end via curl (create→assign→complete→delete) + Staff-portal screenshot; test data cleaned up.
+
+
 ### 2026-06-25 (fork) — Phone number update
 - Removed `07538012312` from the entire site. "Call" CTAs (ServicePage, BusinessContracts,
   FleetInvestors, Areas) now use the landline **01382 699 500** (`BUSINESS_INFO.phone`).

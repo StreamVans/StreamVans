@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
-import { Loader2, MapPin, Calendar, PoundSterling, User, Mail, Phone, Image as ImageIcon, ChevronDown, Star, Gavel } from "lucide-react";
-import { adminListJobs, adminJobBids, fileUrl } from "../../api";
+import { Loader2, MapPin, Calendar, PoundSterling, User, Mail, Phone, Image as ImageIcon, ChevronDown, Star, Gavel, CheckCircle2, Trash2, UserPlus } from "lucide-react";
+import { adminListJobs, adminJobBids, adminListDrivers, adminCompleteJob, adminAssignJob, adminDeleteJob, fileUrl } from "../../api";
 import { JOB_STATUS } from "../../marketplace";
 
 export default function JobsAdmin({ token }) {
   const [jobs, setJobs] = useState([]);
+  const [drivers, setDrivers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [openBids, setOpenBids] = useState({});
   const [bidsCache, setBidsCache] = useState({});
+  const [assignSel, setAssignSel] = useState({});
+  const [busy, setBusy] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -18,6 +21,10 @@ export default function JobsAdmin({ token }) {
   }, [token]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { adminListDrivers(token).then(setDrivers).catch(() => {}); }, [token]);
+
+  const verifiedDrivers = drivers.filter((d) => d.status === "verified");
+  const driverName = (id) => drivers.find((d) => d.id === id)?.name || "—";
 
   const toggleBids = async (id) => {
     const next = !openBids[id];
@@ -26,6 +33,35 @@ export default function JobsAdmin({ token }) {
       try { const data = await adminJobBids(token, id); setBidsCache((c) => ({ ...c, [id]: data })); }
       catch { toast.error("Could not load bids."); }
     }
+  };
+
+  const withBusy = async (id, fn) => {
+    setBusy((b) => ({ ...b, [id]: true }));
+    try { await fn(); await load(); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Action failed."); }
+    finally { setBusy((b) => ({ ...b, [id]: false })); }
+  };
+
+  const doComplete = (id) => withBusy(id, async () => {
+    await adminCompleteJob(token, id);
+    toast.success("Job marked as completed.");
+  });
+
+  const doAssign = (id) => {
+    const driverId = assignSel[id];
+    if (!driverId) { toast.error("Select a driver first."); return; }
+    return withBusy(id, async () => {
+      const r = await adminAssignJob(token, id, driverId);
+      toast.success(`Job assigned to ${r.assignedTo}.`);
+    });
+  };
+
+  const doDelete = (id) => {
+    if (!window.confirm("Delete this job post permanently? This cannot be undone.")) return;
+    return withBusy(id, async () => {
+      await adminDeleteJob(token, id);
+      toast.success("Job deleted.");
+    });
   };
 
   if (loading) return <div className="py-10 text-center"><Loader2 className="h-6 w-6 animate-spin text-bright mx-auto" /></div>;
@@ -89,6 +125,36 @@ export default function JobsAdmin({ token }) {
                 ))}
               </div>
             )}
+            <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2" data-testid={`job-actions-${j.id}`}>
+              {j.assignedDriverId && (
+                <span className="text-xs text-ink/60 mr-1">Assigned: <strong className="text-navy">{driverName(j.assignedDriverId)}</strong></span>
+              )}
+              {j.status !== "completed" && j.status !== "cancelled" && (
+                <>
+                  <select
+                    data-testid={`assign-select-${j.id}`}
+                    value={assignSel[j.id] || ""}
+                    onChange={(e) => setAssignSel((s) => ({ ...s, [j.id]: e.target.value }))}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-bright"
+                  >
+                    <option value="">Select driver…</option>
+                    {verifiedDrivers.map((d) => (<option key={d.id} value={d.id}>{d.name}</option>))}
+                  </select>
+                  <button data-testid={`assign-btn-${j.id}`} onClick={() => doAssign(j.id)} disabled={busy[j.id]}
+                    className="inline-flex items-center gap-1.5 bg-bright hover:bg-brand text-white text-sm font-semibold px-3.5 py-2 rounded-lg transition-colors disabled:opacity-60">
+                    <UserPlus className="h-4 w-4" /> Assign
+                  </button>
+                  <button data-testid={`complete-btn-${j.id}`} onClick={() => doComplete(j.id)} disabled={busy[j.id]}
+                    className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-3.5 py-2 rounded-lg transition-colors disabled:opacity-60">
+                    <CheckCircle2 className="h-4 w-4" /> Mark Completed
+                  </button>
+                </>
+              )}
+              <button data-testid={`delete-btn-${j.id}`} onClick={() => doDelete(j.id)} disabled={busy[j.id]}
+                className="inline-flex items-center gap-1.5 border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-semibold px-3.5 py-2 rounded-lg transition-colors disabled:opacity-60 ml-auto">
+                {busy[j.id] ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Delete
+              </button>
+            </div>
           </div>
         );
       })}

@@ -127,6 +127,9 @@ export const adminSetDriverStatus = (token, id, status, note = "") =>
   http.patch(`/admin/drivers/${id}/status`, { status, note }, authCfg(token)).then((r) => r.data);
 export const adminListJobs = (token) => http.get("/admin/jobs", authCfg(token)).then((r) => r.data);
 export const adminJobBids = (token, jobId) => http.get(`/admin/jobs/${jobId}/bids`, authCfg(token)).then((r) => r.data);
+export const adminCompleteJob = (token, jobId) => http.post(`/admin/jobs/${jobId}/complete`, {}, authCfg(token)).then((r) => r.data);
+export const adminAssignJob = (token, jobId, driverId) => http.post(`/admin/jobs/${jobId}/assign`, { driverId }, authCfg(token)).then((r) => r.data);
+export const adminDeleteJob = (token, jobId) => http.delete(`/admin/jobs/${jobId}`, authCfg(token)).then((r) => r.data);
 export const adminPayouts = (token) => http.get("/admin/payouts", authCfg(token)).then((r) => r.data);
 export const adminMarkPayout = (token, jobId) =>
   http.patch(`/admin/jobs/${jobId}/payout`, {}, authCfg(token)).then((r) => r.data);
