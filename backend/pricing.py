@@ -33,7 +33,7 @@ CATEGORIES = ["Vehicle Rental", "Logistics", "Removals"]
 
 # ---- Internal fleet capacity (admin-only; NEVER exposed to customers) ----
 # Number of units bookable per resource per time-slot.
-DEFAULT_CAPACITY = 4
+DEFAULT_CAPACITY = 1
 RESOURCE_CAPACITY = {r["id"]: DEFAULT_CAPACITY for r in RESOURCES}
 
 
