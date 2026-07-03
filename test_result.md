@@ -153,10 +153,18 @@ test_plan:
 agent_communication:
     -agent: "main"
     -message: |
-      Major architecture change this session: the mobile app was fully rebuilt to consume the LIVE
-      website backend (adopted into /app/backend) so both share one DB (true 2-way sync). All 3 portals
-      rewritten to the website API contract. Please test backend endpoints and all frontend flows.
-      Credentials in /app/memory/test_credentials.md. Stripe uses test key sk_test_emergent (real
-      Checkout via emergentintegrations) — Stripe redirect opens in in-app browser then we poll status;
-      full payment completion may not be verifiable headlessly, so verify the checkout session is created
-      and the pre-payment UI works. Calendar/SendGrid keys are blank (degrade gracefully — expected).
+      SESSION 3 (fork): Replaced the Emergent Stripe proxy with the DIRECT `stripe` SDK using the
+      merchant's REAL test key (STRIPE_SECRET_KEY in backend/.env). Verified the Stripe money layer
+      directly via SDK: Balance ✅, Express account + real onboarding URL ✅, accept-bid Checkout
+      Session (cs_test URL) ✅, refund ✅, create_transfer well-formed (blocked only until a driver
+      completes Connect onboarding → payoutsEnabled; else job.payoutStatus="due" for manual payout).
+      Focus this test run on the payment-touching endpoints + screens for regressions after the swap:
+        BACKEND: POST /api/jobs/{id}/accept-bid (Stripe session), GET /api/payments/checkout/status/{sid}
+        (graceful on unpaid/expired), POST /api/payments/checkout/session (booking deposit 30% + full),
+        POST /api/drivers/connect/onboard (real URL), GET /api/drivers/connect/status, admin finance
+        (payout release / refund / dispute resolve), full auth (customer/driver/staff).
+        FRONTEND: 3 role logins, customer book→quote→deposit pay (opens Stripe in WebBrowser then polls),
+        marketplace post→bid→accept-bid→Stripe, driver bid + Connect onboarding, admin finance actions.
+      NOTE: hosted Stripe Checkout cannot be completed headlessly — verify the session/URL is created and
+      the pre/post-payment UI + status polling behave; do NOT fail on inability to complete card entry.
+      SendGrid LIVE ✅, Google Calendar configured ✅. Creds in /app/memory/test_credentials.md.

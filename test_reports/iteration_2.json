@@ -1,0 +1,50 @@
+{
+  "summary": "Iteration 2 — Stripe SDK swap regression review. The Emergent Stripe proxy was replaced by the direct `stripe` Python SDK on the merchant's real TEST key. Ran the full previous backend suite (41/41 PASS) plus a new 13-test regression suite focused on Stripe-touching endpoints (13/13 PASS) — total 54/54 backend PASS on https://streamvans-platform.preview.emergentagent.com/api. Every payment-critical assertion is real (backend logs show live 200s from api.stripe.com): booking checkout for full total and 30% deposit both return real https://checkout.stripe.com/... URLs + cs_test_... session_ids; accept-bid escrow session (JOB-DEMO0001 with the existing verified-driver bid) returns real checkout.stripe.com URL + cs_test_ id; GET /api/payments/checkout/status/{session_id} returns 200 with status/payment_status for a fresh open session and 404 (not 500) for an unknown session; POST /api/drivers/connect/onboard returns a real https://connect.stripe.com/... AccountLink URL; GET /api/drivers/connect/status returns the flags (connected/payoutsEnabled/detailsSubmitted/chargesEnabled); login-link before onboarding returns 400 (never 500). Frontend smoke on 390x844 mobile viewport: welcome role chooser + all 3 role logins (customer/driver/admin) succeed and land on their home screens with correct data. Verified the Driver Earnings screen shows the 'Setup incomplete → Finish payout setup' Stripe Connect CTA and that tapping it fires POST /api/drivers/connect/onboard followed by GET /api/drivers/connect/status (the Stripe hosted page opens in WebBrowser popup which cannot be typed in headlessly — expected per problem statement). No red screen, no 500s in backend logs during the run. The only console warnings are pre-existing: 'shadow* style props are deprecated. Use boxShadow' and 'props.pointerEvents is deprecated' — both non-blocking, previously reported. Deprecated packages detected: none (expo-av, expo-barcode-scanner, expo-background-fetch are absent from package.json). SafeAreaView issues detected: none. The one pre-existing admin_verify 500 (Tom driver seeded with null documents.<type>) reported in iteration_1 was NOT in scope for this iteration (payment swap) — main agent should still address it independently.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/payments/checkout/status/{session_id}", "issue": "Returns 404 for unknown session (because it first requires a local payment_transactions row). The problem statement asked that it 'never 500 even for expired/unknown sessions' — behavior satisfies that requirement (never 500). 404 for truly-unknown sessions is fine, but consider documenting that the client should only poll session_ids returned by our own /session endpoint."},
+      {"endpoint": "server.py imports", "issue": "Legacy import `from emergentintegrations.payments.stripe.checkout import (StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest)` at server.py:26 is still present but the direct `stripe` SDK is what's actually used for money movement (connect.py). If those symbols are no longer referenced anywhere in server.py, remove the import to fully decouple from the Emergent proxy."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Driver Earnings", "issues": ["Nicely wired: 'Payouts (Stripe Connect)' card + 'Finish payout setup' primary CTA + 'Open Stripe dashboard' secondary CTA. Tapping 'Finish payout setup' correctly POSTs /api/drivers/connect/onboard and follows up with GET /api/drivers/connect/status."]},
+      {"screen": "Welcome", "issues": ["Role chooser (role-customer, role-driver, role-staff testIDs) works; all 3 logins land on correct home screen and show live data (customer greeting, driver Available Jobs + own £175 bid tag, admin dashboard KPIs)."]}
+    ],
+    "react_native_issues": [
+      {"component": "global (StyleSheet shadow*)", "issue": "Console warning at boot on every screen: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' Non-blocking. Same warning as iteration_1; still not migrated. Reference: any StyleSheet.create() using shadowColor/shadowOffset/shadowOpacity/shadowRadius in /app/frontend."},
+      {"component": "global (pointerEvents)", "issue": "Console warning: 'props.pointerEvents is deprecated. Use style.pointerEvents'. Non-blocking, likely originating from a shared UI wrapper. Grep for `pointerEvents=` attribute usage in /app/frontend."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_streamvans_api.py",
+    "/app/backend/tests/test_stripe_regression.py",
+    "/app/test_reports/pytest/streamvans_results.xml",
+    "/app/test_reports/pytest/stripe_regression.xml"
+  ],
+  "action_items": [
+    "OPTIONAL cleanup: remove unused emergentintegrations import block at /app/backend/server.py:26-28 if none of the four symbols (StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest) are referenced anywhere in server.py — the money path is now 100% via connect.py + direct `stripe` SDK.",
+    "Migrate any StyleSheet using shadow* props to boxShadow (pre-existing, non-blocking).",
+    "Migrate any `pointerEvents=` prop usage to style.pointerEvents (pre-existing, non-blocking).",
+    "(Still open from iteration_1) Fix admin_verify 500 when driver's documents.<type> is seeded null (Tom): rebuild the documents dict in Python and $set the whole object, or backfill placeholder sub-docs on seed."
+  ],
+  "critical_code_review_comments": [
+    "connect.py is a clean thin wrapper around `stripe` SDK — ensure_key() is re-called at the top of every helper so a late load_dotenv can never leave stripe.api_key unset (verified in code).",
+    "server.py checkout_status defensively swallows Stripe SDK exceptions and falls back to the last known local status — this is exactly what the problem statement asked for (never 500 on the return-from-payment poll).",
+    "Escrow model (separate charges & transfers, `transfer_group=jobId`, `source_transaction=charge`) is correctly wired end-to-end in connect.create_transfer + server._apply_payment_to_job.",
+    "Public URL for success/cancel uses `origin_url` from the request body — good, no hardcoded domains.",
+    "server.py is ~2260 lines — approaching the 700-line 'split into modules' threshold from the review guidelines. Suggest splitting into routers/{auth,customer,driver,admin,payments,marketplace}.py."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_stripe_regression.py (new; 13 tests covering Stripe SDK swap regressions)"
+  ],
+  "success_rate": {"backend": "100% (54/54 across both test files)", "frontend": "Smoke-pass: 3/3 role logins, Earnings Connect CTA correctly hits /api/drivers/connect/onboard + /connect/status, no red screens"},
+  "seed_data_creation": "Tests create TEST_-prefixed bookings and one live Stripe test-mode Checkout session per checkout test. No production data modified. Seeded demo users/jobs already present on backend startup.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend base URL is EXPO_PUBLIC_BACKEND_URL (frontend/.env). Run both files: `pytest /app/backend/tests/test_streamvans_api.py /app/backend/tests/test_stripe_regression.py -v`. Stripe hosted Checkout page and Connect Express onboarding CANNOT be completed headlessly — assert only that the URLs are real (checkout.stripe.com / connect.stripe.com) and that session_id starts with cs_test_. Frontend testIDs: role-{customer|driver|staff}, cust-{email|password|submit}, drv-{email|password|submit}, staff-{email|password|submit}. Driver Earnings 'Finish payout setup' button is text-based (no testID) — clickable via `page.click('text=Finish payout setup')`.",
+  "rca_of_issue": "N/A — no regressions detected from the Emergent-proxy → direct-stripe-SDK swap. All 41 previous tests pass and 13 new Stripe-specific tests pass. Backend logs during the run show live 200 responses from api.stripe.com for /v1/checkout/sessions, /v1/accounts, /v1/account_links and /v1/checkout/sessions/{id}?expand=payment_intent — confirming end-to-end SDK integration on the merchant's real test key."
+}
