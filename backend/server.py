@@ -23,9 +23,6 @@ from pricing import (
     VAT_RATE, TIME_SLOTS, RESOURCES, CATEGORIES, PACKAGES,
     find_package, compute_quote, slots_conflict, resource_capacity,
 )
-from emergentintegrations.payments.stripe.checkout import (
-    StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
-)
 from emailer import (
     send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification,
     send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,

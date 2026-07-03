@@ -1,3 +1,26 @@
+## SESSION 3 UPDATE — Real Stripe SDK swap verified + live-data migration tooling (June 2026)
+
+Replaced the Emergent Stripe proxy with the DIRECT `stripe` Python SDK using the merchant's REAL
+Stripe TEST key (`STRIPE_SECRET_KEY` in backend/.env). Verified live against the merchant account:
+Balance ✅, hosted Checkout Session create (booking deposit/full + marketplace accept-bid → real
+`checkout.stripe.com` URLs) ✅, Express account + real `connect.stripe.com` onboarding link ✅,
+`create_transfer` well-formed (fires only after a driver completes Connect onboarding →
+`payoutsEnabled`; otherwise job.payoutStatus="due" for manual admin payout) ✅, refund ✅.
+Escrow model = separate charges & transfers on the platform balance. testing_agent: **54/54 backend
+PASS**, frontend smoke clean, no regressions. Removed the now-unused `emergentintegrations`
+Stripe import from server.py. Confirmed admin driver verify (PATCH /admin/drivers/{id}/status) has
+no null-document 500 in the current schema.
+
+Live-data migration tooling added (schemas match since the website backend was adopted, so it's a
+clean idempotent upsert): `backend/scripts/migrate_live_data.py` (upsert by `id`, --dry-run /
+--wipe-demo / --only, auto-detects all source collections) + guide `/app/MIGRATION.md`. Verified:
+dry-run, live upsert, and idempotent re-run. Customer logins link historical orders by email.
+
+REMAINING: (1) User Publishes → point the React website's `REACT_APP_BACKEND_URL` at the deployed
+backend (two deployments, one shared backend). (2) User runs the migration against production DB.
+
+---
+
 ## SESSION 2 UPDATE — Monorepo backend adoption + full mobile rebuild (June 2026)
 
 Decision (user-approved): The LIVE website is the source of truth. Its FastAPI backend was
