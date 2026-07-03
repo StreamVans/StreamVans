@@ -40,6 +40,7 @@ from auth import hash_password, verify_password, create_driver_token, decode_dri
 from connect import (
     create_express_account, create_account_link, create_login_link, get_account_status,
     create_transfer, get_session_payment_intent, refund_payment_intent,
+    create_checkout_session, get_checkout_status,
 )
 from storage import put_object, get_object, init_storage, content_type_for, ALLOWED_EXT, MAX_FILE_BYTES, APP_NAME
 
@@ -61,7 +62,7 @@ JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret")
 JWT_ALGO = "HS256"
 STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
 STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD", "StreamVans2026!")
-STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
+STRIPE_API_KEY = os.environ.get("STRIPE_SECRET_KEY") or os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
 DEPOSIT_RATE = 0.30  # minimum online deposit = 30% of the booking total
 COMMISSION_RATE = 0.05  # StreamVans marketplace commission (5%) retained from escrow
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://www.streamvans.com")
@@ -959,13 +960,7 @@ async def delete_block(block_id: str, _: dict = Depends(require_staff)):
     return {"ok": True}
 
 
-# ---------------- Payments ----------------
-def get_stripe(request: Request) -> StripeCheckout:
-    host_url = str(request.base_url)
-    webhook_url = f"{host_url}api/webhook/stripe"
-    return StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
-
-
+# ---------------- Payments (real Stripe — Checkout + Connect on merchant account) ----------------
 @api_router.post("/payments/checkout/session")
 async def create_checkout(data: CheckoutInput, request: Request):
     booking = await db.bookings.find_one({"id": data.bookingId})
@@ -995,17 +990,15 @@ async def create_checkout(data: CheckoutInput, request: Request):
     metadata = {"bookingId": booking["id"], "email": booking["email"],
                 "paymentType": payment_type, "isDeposit": str(is_deposit)}
 
-    stripe_checkout = get_stripe(request)
-    req = CheckoutSessionRequest(amount=pay_now, currency="gbp",
-                                 success_url=success_url, cancel_url=cancel_url, metadata=metadata)
-    session: CheckoutSessionResponse = await stripe_checkout.create_checkout_session(req)
+    desc = f"StreamVans booking {booking['id']} ({'deposit' if is_deposit else 'full'})"
+    session = create_checkout_session(pay_now, desc, success_url, cancel_url, metadata)
 
-    txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session.session_id,
+    txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session["id"],
            "bookingId": booking["id"], "email": booking["email"], "amount": pay_now,
            "bookingTotal": booking_total, "paymentType": payment_type, "isDeposit": is_deposit,
            "currency": "gbp", "metadata": metadata, "payment_status": "initiated", "status": "open"}
     await db.payment_transactions.insert_one(txn)
-    return {"url": session.url, "session_id": session.session_id}
+    return {"url": session["url"], "session_id": session["id"]}
 
 
 @api_router.get("/payments/checkout/status/{session_id}")
@@ -1014,25 +1007,26 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
     if not txn:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    stripe_checkout = get_stripe(request)
     try:
-        status: CheckoutStatusResponse = await stripe_checkout.get_checkout_status(session_id)
+        status = get_checkout_status(session_id)
     except Exception as e:  # noqa: BLE001
-        # A failed lookup (expired/unknown session, transient Stripe/proxy error, or a
-        # key/account mismatch) must never 500 the return-from-payment poll. Fall back to
-        # the last known status stored locally so the frontend can degrade gracefully.
+        # A failed lookup (expired/unknown session or transient Stripe error) must never 500
+        # the return-from-payment poll. Fall back to the last known local status.
         logger.warning("Stripe status lookup failed for %s: %s", session_id, e)
         return {"status": txn.get("status", "open"),
                 "payment_status": txn.get("payment_status", "initiated"),
                 "amount_total": None, "currency": txn.get("currency", "gbp")}
 
-    # Only update + flip booking once (idempotent)
     already_paid = txn.get("payment_status") == "paid"
-    await db.payment_transactions.update_one(
-        {"session_id": session_id},
-        {"$set": {"payment_status": status.payment_status, "status": status.status, "updatedAt": now_iso()}},
-    )
-    if status.payment_status == "paid" and not already_paid:
+    txn_update = {"payment_status": status["payment_status"], "status": status["status"], "updatedAt": now_iso()}
+    if status.get("payment_intent_id"):
+        txn_update["paymentIntentId"] = status["payment_intent_id"]
+    if status.get("charge_id"):
+        txn_update["chargeId"] = status["charge_id"]
+    await db.payment_transactions.update_one({"session_id": session_id}, {"$set": txn_update})
+    txn = {**txn, **txn_update}
+
+    if status["payment_status"] == "paid" and not already_paid:
         if txn.get("kind") == "job":
             await _finalize_job_payment(txn)
         else:
@@ -1040,7 +1034,7 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
             if booking:
                 background_tasks.add_task(send_payment_confirmation, clean(booking))
                 background_tasks.add_task(send_admin_notification, clean(booking), "payment_success")
-    elif status.status == "expired" and not already_paid and txn.get("kind") != "job":
+    elif status["status"] == "expired" and not already_paid and txn.get("kind") != "job":
         booking = await db.bookings.find_one({"id": txn["bookingId"]})
         if booking and not txn.get("failure_notified"):
             await db.payment_transactions.update_one(
@@ -1048,8 +1042,8 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
             )
             background_tasks.add_task(send_admin_notification, clean(booking), "payment_failed")
 
-    return {"status": status.status, "payment_status": status.payment_status,
-            "amount_total": status.amount_total, "currency": status.currency}
+    return {"status": status["status"], "payment_status": status["payment_status"],
+            "amount_total": status["amount_total"], "currency": status["currency"]}
 
 
 async def _apply_payment_to_booking(txn: dict) -> Optional[dict]:
@@ -1066,6 +1060,7 @@ async def _apply_payment_to_booking(txn: dict) -> Optional[dict]:
         "paymentStatus": "deposit_paid" if is_deposit else "paid",
         "paymentType": txn.get("paymentType", "full"),
         "status": "Confirmed",
+        "paymentIntentId": txn.get("paymentIntentId"), "chargeId": txn.get("chargeId"),
     }
     await db.bookings.update_one({"id": txn["bookingId"]}, {"$set": update})
     booking.update(update)
@@ -1087,30 +1082,38 @@ async def _finalize_paid_booking(txn: dict) -> None:
 
 @api_router.post("/webhook/stripe")
 async def stripe_webhook(request: Request):
+    import stripe as _stripe
     body = await request.body()
     sig = request.headers.get("Stripe-Signature")
-    stripe_checkout = get_stripe(request)
+    secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+    if not secret:
+        # No webhook configured (the mobile app polls status). Accept and ignore.
+        return {"received": True}
     try:
-        event = await stripe_checkout.handle_webhook(body, sig)
-    except Exception as e:
+        event = _stripe.Webhook.construct_event(body, sig, secret)
+    except Exception as e:  # noqa: BLE001
         logger.error(f"Webhook error: {e}")
         raise HTTPException(status_code=400, detail="Invalid webhook")
 
-    if not event.session_id:
-        return {"received": True}
-    txn = await db.payment_transactions.find_one({"session_id": event.session_id})
-    if not txn or txn.get("payment_status") == "paid":
-        return {"received": True}
-
-    await db.payment_transactions.update_one(
-        {"session_id": event.session_id},
-        {"$set": {"payment_status": event.payment_status, "updatedAt": now_iso()}},
-    )
-    if event.payment_status == "paid":
-        if txn.get("kind") == "job":
-            await _finalize_job_payment(txn)
-        else:
-            await _finalize_paid_booking(txn)
+    if event.get("type") in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        session_id = event["data"]["object"]["id"]
+        txn = await db.payment_transactions.find_one({"session_id": session_id})
+        if txn and txn.get("payment_status") != "paid":
+            try:
+                st = get_checkout_status(session_id)
+                upd = {"payment_status": "paid", "status": st["status"], "updatedAt": now_iso()}
+                if st.get("payment_intent_id"):
+                    upd["paymentIntentId"] = st["payment_intent_id"]
+                if st.get("charge_id"):
+                    upd["chargeId"] = st["charge_id"]
+                await db.payment_transactions.update_one({"session_id": session_id}, {"$set": upd})
+                txn = {**txn, **upd}
+                if txn.get("kind") == "job":
+                    await _finalize_job_payment(txn)
+                else:
+                    await _finalize_paid_booking(txn)
+            except Exception as e:  # noqa: BLE001
+                logger.error(f"Webhook finalize failed: {e}")
     return {"received": True}
 
 
@@ -1564,17 +1567,15 @@ async def accept_bid(job_id: str, data: AcceptBidInput, request: Request):
     cancel_url = f"{origin}/job/{job_id}?token={data.token}"
     metadata = {"kind": "job", "jobId": job_id, "bidId": data.bidId, "email": job.get("customerEmail", "")}
 
-    stripe_checkout = get_stripe(request)
-    req = CheckoutSessionRequest(amount=amount, currency="gbp",
-                                 success_url=success_url, cancel_url=cancel_url, metadata=metadata)
-    session: CheckoutSessionResponse = await stripe_checkout.create_checkout_session(req)
+    desc = f"StreamVans job {job_id} — {job.get('jobType','move')}"
+    session = create_checkout_session(amount, desc, success_url, cancel_url, metadata)
 
-    txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session.session_id,
+    txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session["id"],
            "kind": "job", "jobId": job_id, "bidId": data.bidId, "driverId": bid["driverId"],
            "email": job.get("customerEmail", ""), "amount": amount, "currency": "gbp",
            "metadata": metadata, "payment_status": "initiated", "status": "open"}
     await db.payment_transactions.insert_one(txn)
-    return {"url": session.url, "session_id": session.session_id}
+    return {"url": session["url"], "session_id": session["id"]}
 
 
 async def _apply_payment_to_job(txn: dict) -> Optional[dict]:
@@ -1589,6 +1590,7 @@ async def _apply_payment_to_job(txn: dict) -> Optional[dict]:
         "status": "accepted", "paymentStatus": "paid", "escrowStatus": "held", "payoutStatus": "held",
         "assignedDriverId": txn["driverId"], "acceptedBidId": txn["bidId"], "acceptedAmount": amount,
         "commission": commission, "driverEarnings": earnings, "paidAt": now_iso(),
+        "chargeId": txn.get("chargeId"), "paymentIntentId": txn.get("paymentIntentId"),
     }
     await db.jobs.update_one({"id": job["id"]}, {"$set": update})
     await db.bids.update_one({"id": txn["bidId"]}, {"$set": {"status": "accepted"}})
@@ -1639,7 +1641,8 @@ async def _attempt_auto_payout(job: dict) -> dict:
     earnings = round(float(job.get("driverEarnings") or 0), 2)
     if driver and driver.get("stripeAccountId") and driver.get("payoutsEnabled") and earnings > 0:
         try:
-            transfer_id = create_transfer(driver["stripeAccountId"], earnings, job["id"])
+            transfer_id = create_transfer(driver["stripeAccountId"], earnings, job["id"],
+                                          source_transaction=job.get("chargeId"))
             logger.info("Auto-payout £%.2f to driver %s for job %s (transfer %s)",
                         earnings, driver["id"], job["id"], transfer_id)
             return {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso(),
@@ -2049,7 +2052,8 @@ async def admin_mark_payout(job_id: str, _: dict = Depends(require_staff)):
     update = {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso(), "payoutMethod": "manual"}
     if driver and driver.get("stripeAccountId") and driver.get("payoutsEnabled") and earnings > 0:
         try:
-            update["transferId"] = create_transfer(driver["stripeAccountId"], earnings, job["id"])
+            update["transferId"] = create_transfer(driver["stripeAccountId"], earnings, job["id"],
+                                                    source_transaction=job.get("chargeId"))
             update["payoutMethod"] = "stripe_connect"
         except Exception as e:  # noqa: BLE001
             logger.error("Admin payout transfer failed for job %s: %s", job_id, e)
@@ -2237,6 +2241,8 @@ async def seed():
 @app.on_event("startup")
 async def on_startup():
     try:
+        import stripe as _stripe
+        _stripe.api_key = os.environ.get("STRIPE_SECRET_KEY") or STRIPE_API_KEY
         init_storage()
         logger.info("Object storage initialized")
     except Exception as e:  # noqa: BLE001
