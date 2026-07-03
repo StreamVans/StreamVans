@@ -1,3 +1,29 @@
+## SESSION 2 UPDATE — Monorepo backend adoption + full mobile rebuild (June 2026)
+
+Decision (user-approved): The LIVE website is the source of truth. Its FastAPI backend was
+**adopted into `/app/backend`** (real Stripe Checkout + Stripe Connect payouts, Google Calendar,
+SendGrid email, Emergent object storage, authoritative package pricing). This guarantees true
+2-way sync — mobile + website share ONE MongoDB with the SAME schema, so live-data migration is a
+clean `mongodump`/`mongorestore`.
+
+The mobile app (`/app/frontend`) was **fully rebuilt** to consume the website's API contract:
+- Auth: `customers` (email+password, NEW additive layer), `drivers` (bcrypt), staff (env login).
+- Customer portal: Home, Book (real packages + live quote + 30% deposit), Marketplace (post job +
+  bids), Orders, Job detail (accept bid → real Stripe → track → review), Booking detail (pay).
+- Driver portal: Jobs feed, Bid, My Bids, My Jobs (status flow), Earnings (Stripe Connect), Account
+  (document upload + verification gate).
+- Admin portal: Dashboard (reporting), Jobs, Drivers (verify/feature), Bookings, Finance
+  (payouts/refunds/disputes).
+
+Env added to backend/.env: JWT_SECRET, STAFF_EMAIL/PASSWORD, STRIPE_API_KEY (sk_test_emergent),
+EMERGENT_LLM_KEY, PUBLIC_BASE_URL. DB_NAME set to `streamvans`. SENDGRID/GOOGLE keys blank (degrade).
+
+REMAINING: (1) Bring the React web frontend into this repo / point live web + mobile at same deploy.
+(2) Wire real SendGrid + Google Calendar keys. (3) Live MongoDB migration script for the user's dump.
+
+---
+
+
 # StreamVans — Product Requirements (living doc)
 
 ## Original problem statement

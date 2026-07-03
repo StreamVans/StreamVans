@@ -1,851 +1,2254 @@
-from fastapi import FastAPI, APIRouter, Depends, HTTPException, Header, status
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, BackgroundTasks, UploadFile, File, Form, Header, Query
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
+from pathlib import Path
+import os
+
+# Load environment variables BEFORE importing local modules that read env at
+# import time (e.g. emailer.py reads SENDGRID_API_KEY at module load).
+ROOT_DIR = Path(__file__).parent
+load_dotenv(ROOT_DIR / ".env")
+
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-import os
 import logging
-import uuid
-import random
-from pathlib import Path
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field, EmailStr, field_validator
 from typing import List, Optional, Dict, Any
+import re
+import uuid
 from datetime import datetime, timezone, timedelta
-from enum import Enum
-
 import jwt
-from jwt import InvalidTokenError
-from pwdlib import PasswordHash
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+from pricing import (
+    VAT_RATE, TIME_SLOTS, RESOURCES, CATEGORIES, PACKAGES,
+    find_package, compute_quote, slots_conflict, resource_capacity,
+)
+from emergentintegrations.payments.stripe.checkout import (
+    StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest,
+)
+from emailer import (
+    send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification,
+    send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,
+    send_job_status_update, send_payout_due_admin, send_job_cancelled_driver,
+    send_customer_access_link, send_dispute_admin,
+)
+from fastapi.responses import Response, RedirectResponse
 
-# ----------------------------------------------------------------------------
-# Config / DB
-# ----------------------------------------------------------------------------
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+import asyncio
+import gcal
+from auth import hash_password, verify_password, create_driver_token, decode_driver_token
+from connect import (
+    create_express_account, create_account_link, create_login_link, get_account_status,
+    create_transfer, get_session_payment_intent, refund_payment_intent,
+)
+from storage import put_object, get_object, init_storage, content_type_for, ALLOWED_EXT, MAX_FILE_BYTES, APP_NAME
 
-SECRET_KEY = os.environ.get('SECRET_KEY', 'streamvans-dev-secret-change-me')
-ALGORITHM = 'HS256'
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
+logger = logging.getLogger(__name__)
 
-pwd_hash = PasswordHash.recommended()
+# Defensive env reads: never crash at import-time if a var is momentarily
+# missing during container/orchestrator startup (prevents restart loops).
+mongo_url = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
+db_name = os.environ.get("DB_NAME", "streamvans")
+if not os.environ.get("MONGO_URL"):
+    logger.warning("MONGO_URL not set; falling back to localhost.")
+if not os.environ.get("DB_NAME"):
+    logger.warning("DB_NAME not set; falling back to 'streamvans'.")
 
-app = FastAPI(title="StreamVans API")
-api = APIRouter(prefix="/api")
+client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000)
+db = client[db_name]
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger("streamvans")
+JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret")
+JWT_ALGO = "HS256"
+STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
+STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD", "StreamVans2026!")
+STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
+DEPOSIT_RATE = 0.30  # minimum online deposit = 30% of the booking total
+COMMISSION_RATE = 0.05  # StreamVans marketplace commission (5%) retained from escrow
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://www.streamvans.com")
 
-# ----------------------------------------------------------------------------
-# Business config (aligned with streamvans.com)
-# ----------------------------------------------------------------------------
-SERVICE_BASE = {
-    "removals": 70, "single_item": 30, "logistics": 45,
-    "vehicle_transport": 90, "van_hire": 50, "driving_school": 40,
-}
-VEHICLE_MULT = {
-    "small_car": 1.0, "transit": 1.2, "luton": 1.5, "transporter": 1.6,
-}
-VAT_RATE = 0.20
-DEPOSIT_RATE = 0.30
-COMMISSION_RATE = 0.05
-
-DOC_TYPES = [
-    "licence", "insurance", "goods_in_transit",
-    "public_liability", "mot", "v5", "vehicle_photo",
-]
-
-TIMELINE = ["pending", "quoted", "deposit_paid", "assigned", "en_route", "completed"]
+app = FastAPI(title="StreamVans Ltd API")
+api_router = APIRouter(prefix="/api")
+security = HTTPBearer(auto_error=False)
 
 
-class Role(str, Enum):
-    customer = "customer"
-    driver = "driver"
-    staff = "staff"
-
-
-# ----------------------------------------------------------------------------
-# Helpers
-# ----------------------------------------------------------------------------
-def now_iso() -> str:
+def now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 
-def new_id() -> str:
-    return str(uuid.uuid4())
+def gen_booking_id():
+    d = datetime.now(timezone.utc)
+    rand = uuid.uuid4().hex[:4].upper()
+    return f"SV-{d.strftime('%Y%m%d')}-{rand}"
 
 
-def make_reference() -> str:
-    d = datetime.now(timezone.utc).strftime("%Y%m%d")
-    return f"SV-{d}-{random.randint(100, 999)}"
+# ---------------- Models ----------------
+class LoginInput(BaseModel):
+    email: str
+    password: str
 
 
-def estimate_distance(pickup: str, dropoff: str) -> float:
-    s = f"{pickup}{dropoff}".upper().replace(" ", "")
-    if not s:
-        return 12.0
-    base = sum(ord(c) for c in s)
-    return round(5 + (base % 95) + (base % 7) * 0.1, 1)
+class QuoteInput(BaseModel):
+    category: str
+    packageId: str
+    fields: Dict[str, Any] = Field(default_factory=dict)
 
 
-def compute_quote(service: str, distance: float, helpers: int, item_count: int, vehicle: str) -> Dict[str, Any]:
-    base = SERVICE_BASE.get(service, 45)
-    dist_cost = round(distance * 1.2, 2)
-    helper_cost = helpers * 20
-    item_cost = item_count * 2
-    mult = VEHICLE_MULT.get(vehicle, 1.0)
-    subtotal = round((base + dist_cost + helper_cost + item_cost) * mult, 2)
-    vat = round(subtotal * VAT_RATE, 2)
-    total = round(subtotal + vat, 2)
-    deposit = round(total * DEPOSIT_RATE, 2)
-    return {
-        "distance_km": distance,
-        "subtotal": subtotal,
-        "vat": vat,
-        "total": total,
-        "quote_amount": total,
-        "deposit_amount": deposit,
-        "balance_due": round(total - deposit, 2),
-        "commission": round(total * COMMISSION_RATE, 2),
-        "breakdown": {
-            "base": base, "distance_cost": dist_cost,
-            "helpers_cost": helper_cost, "items_cost": item_cost,
-            "vehicle_multiplier": mult,
-        },
-    }
+_UK_PHONE_RE = re.compile(r"^0\d{9,10}$")
+_UK_POSTCODE_RE = re.compile(r"^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$")
 
 
-def create_access_token(user_id: str, role: str) -> str:
-    exp = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    payload = {"sub": user_id, "role": role, "exp": exp}
-    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+def _validate_uk_phone(v: str) -> str:
+    d = re.sub(r"[\s()\-.]", "", v or "")
+    if d.startswith("+44"):
+        d = "0" + d[3:]
+    elif d.startswith("0044"):
+        d = "0" + d[4:]
+    if not _UK_PHONE_RE.match(d):
+        raise ValueError("Invalid UK phone number")
+    return v
 
 
-async def get_current_user(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
-    cred_err = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Could not validate credentials")
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise cred_err
-    token = authorization.split(" ", 1)[1]
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id = payload.get("sub")
-        if not user_id:
-            raise cred_err
-    except InvalidTokenError:
-        raise cred_err
-    user = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
-    if not user:
-        raise cred_err
-    return user
+def _validate_uk_postcode_optional(v: str) -> str:
+    if v and not _UK_POSTCODE_RE.match((v or "").strip().upper()):
+        raise ValueError("Invalid UK postcode")
+    return v
 
 
-def require_roles(*roles: str):
-    async def checker(user=Depends(get_current_user)):
-        if user["role"] not in roles:
-            raise HTTPException(status_code=403, detail="Forbidden")
-        return user
-    return checker
+class BookingInput(BaseModel):
+    customerName: str
+    email: EmailStr
+    phone: str
+    createdBy: str = "Customer online"
+    category: str
+    packageId: str
+    fields: Dict[str, Any] = Field(default_factory=dict)
+    bookingDate: str
+    timeSlot: str
+    pickup: str = ""
+    dropoff: str = ""
+    notes: str = ""
+    paymentChoice: str = "Pay online"
+    termsAccepted: bool = False
+    privacyAccepted: bool = False
+    insuranceAccepted: bool = False
+    accuracyAccepted: bool = False
+
+    _v_phone = field_validator("phone")(_validate_uk_phone)
 
 
-def public_booking(b: Dict[str, Any], viewer_role: str = "customer") -> Dict[str, Any]:
-    """Hide cross-party contact details until deposit is paid & booking confirmed."""
-    b = dict(b)
-    if viewer_role != "staff" and not b.get("deposit_paid"):
-        b["driver_phone"] = None
-        b["driver_email"] = None
-        if viewer_role == "driver":
-            b["customer_phone"] = None
-            b["customer_email"] = None
-            b["customer_name"] = (b.get("customer_name") or "Customer").split(" ")[0]
-    return b
+class StatusUpdate(BaseModel):
+    status: str
 
 
-# ----------------------------------------------------------------------------
-# Models
-# ----------------------------------------------------------------------------
-class RegisterIn(BaseModel):
+class BookingStartedInput(BaseModel):
+    customerName: str = ""
+    email: str = ""
+    phone: str = ""
+    category: str = ""
+    packageId: str = ""
+    fields: Dict[str, Any] = Field(default_factory=dict)
+    bookingDate: str = ""
+    timeSlot: str = ""
+    pickup: str = ""
+    dropoff: str = ""
+    notes: str = ""
+    paymentChoice: str = ""
+
+
+
+class BlockInput(BaseModel):
+    resource: str
+    date: str
+    slot: str
+    note: str = ""
+
+
+class CheckoutInput(BaseModel):
+    bookingId: str
+    origin_url: str
+    amount: Optional[float] = None   # amount to charge now (deposit/custom); None = full total
+    paymentType: str = "full"        # full | deposit | custom
+
+
+class QuoteRequestInput(BaseModel):
     name: str
     email: EmailStr
-    password: str = Field(min_length=6)
-    role: Role = Role.customer
-    phone: Optional[str] = None
-    address: Optional[str] = None
+    phone: str
+    serviceType: str = ""
+    pickupPostcode: str = ""
+    deliveryPostcode: str = ""
+    date: str = ""
+    description: str = ""
+
+    _v_phone = field_validator("phone")(_validate_uk_phone)
+    _v_pickup = field_validator("pickupPostcode")(_validate_uk_postcode_optional)
+    _v_delivery = field_validator("deliveryPostcode")(_validate_uk_postcode_optional)
 
 
-class LoginIn(BaseModel):
+# ---------------- Marketplace models ----------------
+class DriverRegisterInput(BaseModel):
+    name: str
+    email: EmailStr
+    phone: str
+    password: str
+    vehicleType: str = ""
+    vehicleReg: str = ""
+    vehicleMakeModel: str = ""
+    businessName: str = ""
+    businessNumber: str = ""
+    rightToWork: str = ""
+    coverageArea: str = ""
+    yearsExperience: str = ""
+    servicesOffered: str = ""
+    about: str = ""
+
+    _v_phone = field_validator("phone")(_validate_uk_phone)
+
+
+class DriverLoginInput(BaseModel):
     email: EmailStr
     password: str
 
 
-class QuoteIn(BaseModel):
-    service: str
-    pickup_postcode: str = ""
-    dropoff_postcode: str = ""
-    helpers: int = 0
-    item_count: int = 1
-    vehicle_type: str = "transit"
+class JobPostInput(BaseModel):
+    jobType: str
+    pickupArea: str = ""
+    pickupFull: str = ""
+    deliveryArea: str = ""
+    deliveryFull: str = ""
+    date: str = ""
+    timePreference: str = ""
+    itemDescription: str = ""
+    accessNotes: str = ""
+    budget: str = ""
+    customerName: str
+    customerEmail: EmailStr
+    customerPhone: str
+    photoFileIds: List[str] = []
+    originUrl: str = ""
+
+    _v_phone = field_validator("customerPhone")(_validate_uk_phone)
 
 
-class BookingIn(BaseModel):
-    service: str
-    pickup: str
-    pickup_postcode: str = ""
-    dropoff: str
-    dropoff_postcode: str = ""
-    date: str
-    time_slot: str
-    items: str = ""
-    item_count: int = 1
-    helpers: int = 0
-    vehicle_type: str = "transit"
-    photos: List[str] = []
+class DriverStatusInput(BaseModel):
+    status: str
+    note: str = ""
 
 
-class JobPostIn(BookingIn):
-    budget: float = 0
-
-
-class BidIn(BaseModel):
+class BidInput(BaseModel):
     amount: float
     message: str = ""
+    etaText: str = ""
 
 
-class DocumentIn(BaseModel):
-    type: str
-    image: str
-    note: Optional[str] = None
+class AcceptBidInput(BaseModel):
+    token: str
+    bidId: str
+    origin_url: str
 
 
-class AvailabilityIn(BaseModel):
-    days: List[str] = []
-    times: List[str] = []
-    areas: List[str] = []
-    vehicle_type: Optional[str] = None
+class JobStatusInput(BaseModel):
+    status: str
 
 
-class DvlaIn(BaseModel):
-    dvla_code: str
-
-
-class ReviewIn(BaseModel):
+class ReviewInput(BaseModel):
+    token: str
     rating: int
-    comment: str = ""
+    review: str = ""
 
 
-class CompleteIn(BaseModel):
-    before_photos: List[str] = []
-    after_photos: List[str] = []
-    signature_name: str = ""
+class LocationInput(BaseModel):
+    lat: float
+    lng: float
 
 
-class VerifyIn(BaseModel):
-    decision: str
-    documents: Optional[Dict[str, str]] = None
-    note: Optional[str] = None
+class DisputeInput(BaseModel):
+    token: str = ""
+    reason: str
 
 
-class AssignIn(BaseModel):
-    driver_id: str
+class DriverDisputeInput(BaseModel):
+    reason: str
 
 
-class SupportIn(BaseModel):
-    channel: str = "whatsapp"
-    content: str
-    booking_id: Optional[str] = None
+class DisputeResolveInput(BaseModel):
+    resolution: str
 
 
-# ----------------------------------------------------------------------------
-# Auth
-# ----------------------------------------------------------------------------
-@api.post("/auth/register")
-async def register(payload: RegisterIn):
-    if payload.role == Role.staff:
-        raise HTTPException(400, "Staff accounts are created internally")
-    existing = await db.users.find_one({"email": payload.email.lower()})
-    if existing:
-        raise HTTPException(409, "Email already registered")
-    uid = new_id()
-    doc = {
-        "id": uid, "name": payload.name, "email": payload.email.lower(),
-        "password_hash": pwd_hash.hash(payload.password), "role": payload.role.value,
-        "phone": payload.phone, "address": payload.address, "created_at": now_iso(),
-    }
-    await db.users.insert_one(doc)
-    doc.pop("_id", None)
-    if payload.role == Role.driver:
-        await db.driver_profiles.insert_one({
-            "id": uid, "user_id": uid, "name": payload.name,
-            "email": payload.email.lower(), "phone": payload.phone, "status": "pending",
-            "documents": {dt: None for dt in DOC_TYPES}, "dvla_code": None,
-            "availability": {"days": [], "times": [], "areas": []},
-            "vehicle_type": None, "rating": 0, "completed_jobs": 0,
-            "total_earnings": 0.0, "created_at": now_iso(),
-        })
-    token = create_access_token(uid, payload.role.value)
-    user = {k: v for k, v in doc.items() if k != "password_hash"}
-    return {"access_token": token, "user": user}
+class FeaturedInput(BaseModel):
+    featured: bool
 
 
-@api.post("/auth/login")
-async def login(payload: LoginIn):
-    user = await db.users.find_one({"email": payload.email.lower()})
-    if not user:
-        pwd_hash.verify(payload.password, pwd_hash.hash("dummy-password"))
-        raise HTTPException(401, "Incorrect email or password")
-    if not pwd_hash.verify(payload.password, user["password_hash"]):
-        raise HTTPException(401, "Incorrect email or password")
-    token = create_access_token(user["id"], user["role"])
-    safe = {k: v for k, v in user.items() if k not in ("password_hash", "_id")}
-    return {"access_token": token, "user": safe}
+class CustomerAccessInput(BaseModel):
+    email: EmailStr
+    origin_url: str = ""
 
 
-@api.get("/auth/me")
-async def me(user=Depends(get_current_user)):
-    return user
+# ---------------- Customer app accounts (mobile) ----------------
+class CustomerRegisterInput(BaseModel):
+    name: str
+    email: EmailStr
+    phone: str
+    password: str = Field(min_length=6)
+    address: str = ""
+
+    _v_phone = field_validator("phone")(_validate_uk_phone)
 
 
-# ----------------------------------------------------------------------------
-# Quote
-# ----------------------------------------------------------------------------
-@api.post("/quote")
-async def quote(payload: QuoteIn):
-    distance = estimate_distance(payload.pickup_postcode, payload.dropoff_postcode)
-    return compute_quote(payload.service, distance, payload.helpers, payload.item_count, payload.vehicle_type)
+class CustomerLoginInput(BaseModel):
+    email: EmailStr
+    password: str
 
 
-# ----------------------------------------------------------------------------
-# Messaging / calendar (mocked into admin)
-# ----------------------------------------------------------------------------
-async def _log_message(channel, content, name, customer_id=None, booking_id=None, direction="outbound"):
-    await db.support_messages.insert_one({
-        "id": new_id(), "channel": channel, "content": content, "name": name,
-        "customer_id": customer_id, "booking_id": booking_id,
-        "direction": direction, "read": False, "created_at": now_iso(),
-    })
+# ---------------- Auth helpers ----------------
+def create_token(email: str) -> str:
+    payload = {"sub": email, "role": "staff", "exp": datetime.now(timezone.utc) + timedelta(hours=12)}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
 
 
-async def _create_calendar_event(booking):
-    title = f"{booking['reference']} — {booking['service'].replace('_', ' ').title()} — {booking.get('vehicle_type', '')}"
-    await db.calendar_events.insert_one({
-        "id": new_id(), "booking_id": booking["id"], "reference": booking["reference"],
-        "title": title, "start": f"{booking['date']} {booking['time_slot']}", "end": booking["date"],
-        "location": booking["pickup"],
-        "description": (
-            f"Customer: {booking['customer_name']} ({booking.get('customer_phone', '')}). "
-            f"Pickup: {booking['pickup']}. Dropoff: {booking['dropoff']}. "
-            f"Items: {booking.get('items', '')}. Deposit paid: £{booking.get('deposit_amount', 0)}. "
-            f"Driver: {booking.get('driver_name', 'unassigned')}."
-        ),
-        "attendees": [booking.get("customer_email"), "info@streamvans.com"],
-        "status": booking["status"], "calendar": "info@streamvans.com", "created_at": now_iso(),
-    })
+def create_customer_token(email: str) -> str:
+    payload = {"sub": email, "role": "customer", "exp": datetime.now(timezone.utc) + timedelta(days=30)}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
 
 
-# ----------------------------------------------------------------------------
-# Customer bookings & marketplace
-# ----------------------------------------------------------------------------
-def _new_booking_doc(user, payload: BookingIn, kind: str, budget=None):
-    distance = estimate_distance(payload.pickup_postcode, payload.dropoff_postcode)
-    q = compute_quote(payload.service, distance, payload.helpers, payload.item_count, payload.vehicle_type)
-    return {
-        "id": new_id(), "type": kind, "reference": make_reference(),
-        "customer_id": user["id"], "customer_name": user["name"],
-        "customer_phone": user.get("phone"), "customer_email": user["email"],
-        **payload.dict(),
-        "distance_km": q["distance_km"], "subtotal": q["subtotal"], "vat": q["vat"],
-        "total": q["total"], "quote_amount": q["quote_amount"],
-        "deposit_amount": q["deposit_amount"], "balance_due": q["balance_due"],
-        "commission": q["commission"], "budget": budget,
-        "deposit_paid": False, "status": ("open" if kind == "marketplace" else "quoted"),
-        "driver_id": None, "driver_name": None, "driver_phone": None, "driver_email": None,
-        "before_photos": [], "after_photos": [], "signature_name": None, "pod_at": None,
-        "created_at": now_iso(), "updated_at": now_iso(),
-    }
+def decode_customer_email(token: str) -> str:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Your access link is invalid or has expired.")
+    if payload.get("role") != "customer":
+        raise HTTPException(status_code=403, detail="Invalid access token.")
+    return payload["sub"]
 
 
-@api.post("/bookings")
-async def create_booking(payload: BookingIn, user=Depends(require_roles("customer"))):
-    doc = _new_booking_doc(user, payload, "direct")
-    await db.bookings.insert_one(doc)
+def require_staff(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)):
+    if not creds:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(creds.credentials, JWT_SECRET, algorithms=[JWT_ALGO])
+        if payload.get("role") != "staff":
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return payload
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+def clean(doc: dict) -> dict:
+    doc = dict(doc)
     doc.pop("_id", None)
     return doc
 
 
-@api.post("/jobs")
-async def post_job(payload: JobPostIn, user=Depends(require_roles("customer"))):
-    data = payload.dict()
-    budget = data.pop("budget", 0)
-    doc = _new_booking_doc(user, BookingIn(**data), "marketplace", budget=budget)
-    await db.bookings.insert_one(doc)
-    doc.pop("_id", None)
-    return doc
+def _conflict_count(slots, target: str) -> int:
+    return sum(1 for s in slots if slots_conflict(s, target))
 
 
-@api.get("/bookings")
-async def list_bookings(user=Depends(get_current_user)):
-    if user["role"] == "customer":
-        q = {"customer_id": user["id"]}
-    elif user["role"] == "driver":
-        q = {"driver_id": user["id"]}
-    else:
-        q = {}
-    rows = await db.bookings.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
-    return [public_booking(r, user["role"]) for r in rows]
+async def _taken_units(resource_id: str, date: str, slot: str) -> int:
+    """Internal count of units occupying a resource/slot (bookings + admin blocks). Admin-only."""
+    bookings = await db.bookings.find(
+        {"resource": resource_id, "date": date, "status": {"$ne": "Cancelled"}},
+        {"slot": 1, "_id": 0},
+    ).to_list(1000)
+    blocks = await db.blocks.find(
+        {"resource": resource_id, "date": date},
+        {"slot": 1, "_id": 0},
+    ).to_list(1000)
+    occupied = [b["slot"] for b in [*bookings, *blocks]]
+    return _conflict_count(occupied, slot)
 
 
-@api.get("/bookings/{booking_id}")
-async def get_booking(booking_id: str, user=Depends(get_current_user)):
-    b = await db.bookings.find_one({"id": booking_id}, {"_id": 0})
-    if not b:
-        raise HTTPException(404, "Not found")
-    if user["role"] == "customer" and b["customer_id"] != user["id"]:
-        raise HTTPException(403, "Forbidden")
-    return public_booking(b, user["role"])
+async def availability_for_resource(resource_id: str, date: str, slot: str) -> bool:
+    return await _taken_units(resource_id, date, slot) < resource_capacity(resource_id)
 
 
-@api.post("/bookings/{booking_id}/deposit")
-async def pay_deposit(booking_id: str, user=Depends(require_roles("customer"))):
-    b = await db.bookings.find_one({"id": booking_id})
-    if not b:
-        raise HTTPException(404, "Not found")
-    if b["customer_id"] != user["id"]:
-        raise HTTPException(403, "Forbidden")
-    new_status = "assigned" if b.get("driver_id") else "deposit_paid"
-    await db.bookings.update_one({"id": booking_id}, {"$set": {
-        "deposit_paid": True, "status": new_status, "updated_at": now_iso()}})
-    await db.payments.insert_one({
-        "id": new_id(), "booking_id": booking_id, "reference": b["reference"],
-        "customer_name": b["customer_name"], "type": "deposit",
-        "amount": b["deposit_amount"], "status": "paid", "created_at": now_iso()})
-    b["status"] = new_status
-    b["deposit_paid"] = True
-    await _create_calendar_event(b)
-    await _log_message("email", f"Deposit of £{b['deposit_amount']} received for {b['reference']}. Your booking is confirmed.",
-                       b["customer_name"], b["customer_id"], booking_id)
-    await _log_message("sms", f"StreamVans: Booking {b['reference']} confirmed. Deposit £{b['deposit_amount']} received.",
-                       b["customer_name"], b["customer_id"], booking_id)
-    return {"ok": True, "status": new_status, "deposit_amount": b["deposit_amount"]}
-
-
-@api.post("/bookings/{booking_id}/cancel")
-async def cancel_booking(booking_id: str, user=Depends(get_current_user)):
-    b = await db.bookings.find_one({"id": booking_id})
-    if not b:
-        raise HTTPException(404, "Not found")
-    if user["role"] == "customer" and b["customer_id"] != user["id"]:
-        raise HTTPException(403, "Forbidden")
-    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "cancelled", "updated_at": now_iso()}})
-    return {"ok": True}
-
-
-@api.post("/bookings/{booking_id}/review")
-async def review(booking_id: str, payload: ReviewIn, user=Depends(require_roles("customer"))):
-    b = await db.bookings.find_one({"id": booking_id})
-    if not b or b["customer_id"] != user["id"]:
-        raise HTTPException(404, "Not found")
-    await db.reviews.insert_one({
-        "id": new_id(), "booking_id": booking_id, "customer_id": user["id"],
-        "customer_name": user["name"], "driver_id": b.get("driver_id"),
-        "rating": payload.rating, "comment": payload.comment, "created_at": now_iso()})
-    if b.get("driver_id"):
-        revs = await db.reviews.find({"driver_id": b["driver_id"]}).to_list(1000)
-        avg = round(sum(r["rating"] for r in revs) / len(revs), 1)
-        await db.driver_profiles.update_one({"user_id": b["driver_id"]}, {"$set": {"rating": avg}})
-    return {"ok": True}
-
-
-@api.get("/bookings/{booking_id}/bids")
-async def list_bids(booking_id: str, user=Depends(get_current_user)):
-    rows = await db.bids.find({"job_id": booking_id}, {"_id": 0}).sort("amount", 1).to_list(200)
-    return rows
-
-
-@api.post("/bids/{bid_id}/accept")
-async def accept_bid(bid_id: str, user=Depends(require_roles("customer"))):
-    bid = await db.bids.find_one({"id": bid_id})
-    if not bid:
-        raise HTTPException(404, "Bid not found")
-    b = await db.bookings.find_one({"id": bid["job_id"]})
-    if not b or b["customer_id"] != user["id"]:
-        raise HTTPException(403, "Forbidden")
-    driver = await db.users.find_one({"id": bid["driver_id"]}, {"_id": 0})
-    deposit = round(bid["amount"] * DEPOSIT_RATE, 2)
-    await db.bookings.update_one({"id": b["id"]}, {"$set": {
-        "driver_id": bid["driver_id"], "driver_name": bid["driver_name"],
-        "driver_phone": driver.get("phone") if driver else None,
-        "driver_email": driver.get("email") if driver else None,
-        "quote_amount": bid["amount"], "total": bid["amount"], "deposit_amount": deposit,
-        "balance_due": round(bid["amount"] - deposit, 2),
-        "commission": round(bid["amount"] * COMMISSION_RATE, 2),
-        "deposit_paid": True, "status": "assigned", "updated_at": now_iso()}})
-    await db.bids.update_one({"id": bid_id}, {"$set": {"status": "accepted"}})
-    await db.bids.update_many({"job_id": b["id"], "id": {"$ne": bid_id}}, {"$set": {"status": "rejected"}})
-    await db.payments.insert_one({
-        "id": new_id(), "booking_id": b["id"], "reference": b["reference"],
-        "customer_name": b["customer_name"], "type": "deposit", "amount": deposit,
-        "status": "paid", "created_at": now_iso()})
-    b.update({"driver_name": bid["driver_name"], "deposit_amount": deposit, "status": "assigned", "deposit_paid": True})
-    await _create_calendar_event(b)
-    return {"ok": True}
-
-
-@api.post("/support/message")
-async def customer_message(payload: SupportIn, user=Depends(require_roles("customer"))):
-    await _log_message(payload.channel, payload.content, user["name"], user["id"], payload.booking_id, "inbound")
-    return {"ok": True}
-
-
-# ----------------------------------------------------------------------------
-# Driver
-# ----------------------------------------------------------------------------
-@api.get("/driver/profile")
-async def driver_profile(user=Depends(require_roles("driver"))):
-    p = await db.driver_profiles.find_one({"user_id": user["id"]}, {"_id": 0})
-    if not p:
-        raise HTTPException(404, "Profile not found")
-    return p
-
-
-@api.post("/driver/documents")
-async def upload_document(payload: DocumentIn, user=Depends(require_roles("driver"))):
-    if payload.type not in DOC_TYPES:
-        raise HTTPException(400, "Invalid document type")
-    await db.driver_profiles.update_one({"user_id": user["id"]}, {"$set": {
-        f"documents.{payload.type}": {
-            "status": "pending", "image": payload.image,
-            "note": payload.note, "updated_at": now_iso()}}})
-    return {"ok": True}
-
-
-@api.put("/driver/availability")
-async def set_availability(payload: AvailabilityIn, user=Depends(require_roles("driver"))):
-    upd = {"availability": {"days": payload.days, "times": payload.times, "areas": payload.areas}}
-    if payload.vehicle_type:
-        upd["vehicle_type"] = payload.vehicle_type
-    await db.driver_profiles.update_one({"user_id": user["id"]}, {"$set": upd})
-    return {"ok": True}
-
-
-@api.put("/driver/dvla")
-async def set_dvla(payload: DvlaIn, user=Depends(require_roles("driver"))):
-    await db.driver_profiles.update_one({"user_id": user["id"]}, {"$set": {"dvla_code": payload.dvla_code}})
-    return {"ok": True}
-
-
-@api.get("/driver/jobs")
-async def driver_jobs(user=Depends(require_roles("driver"))):
-    p = await db.driver_profiles.find_one({"user_id": user["id"]})
-    approved = bool(p and p.get("status") == "approved")
-    rows = await db.bookings.find({
-        "$or": [
-            {"type": "marketplace", "status": "open"},
-            {"type": "direct", "status": "deposit_paid", "driver_id": None},
-        ]}, {"_id": 0}).sort("created_at", -1).to_list(200)
-    my_bids = await db.bids.find({"driver_id": user["id"]}).to_list(500)
-    bidded = {b["job_id"] for b in my_bids}
-    out = []
-    for r in rows:
-        r = public_booking(r, "driver")
-        r["already_bid"] = r["id"] in bidded
-        out.append(r)
-    return {"approved": approved, "jobs": out}
-
-
-@api.post("/jobs/{job_id}/bid")
-async def place_bid(job_id: str, payload: BidIn, user=Depends(require_roles("driver"))):
-    p = await db.driver_profiles.find_one({"user_id": user["id"]})
-    if not p or p.get("status") != "approved":
-        raise HTTPException(403, "Driver not approved yet")
-    b = await db.bookings.find_one({"id": job_id})
-    if not b or b.get("status") != "open":
-        raise HTTPException(400, "Job not open for bids")
-    if await db.bids.find_one({"job_id": job_id, "driver_id": user["id"]}):
-        raise HTTPException(409, "You already bid on this job")
-    await db.bids.insert_one({
-        "id": new_id(), "job_id": job_id, "driver_id": user["id"], "driver_name": user["name"],
-        "driver_rating": p.get("rating", 0), "amount": payload.amount, "message": payload.message,
-        "status": "pending", "created_at": now_iso()})
-    return {"ok": True}
-
-
-@api.post("/bookings/{booking_id}/accept")
-async def driver_accept(booking_id: str, user=Depends(require_roles("driver"))):
-    p = await db.driver_profiles.find_one({"user_id": user["id"]})
-    if not p or p.get("status") != "approved":
-        raise HTTPException(403, "Driver not approved yet")
-    b = await db.bookings.find_one({"id": booking_id})
-    if not b or b.get("driver_id"):
-        raise HTTPException(400, "Job not available")
-    await db.bookings.update_one({"id": booking_id}, {"$set": {
-        "driver_id": user["id"], "driver_name": user["name"],
-        "driver_phone": user.get("phone"), "driver_email": user["email"],
-        "status": "assigned", "updated_at": now_iso()}})
-    return {"ok": True}
-
-
-@api.post("/bookings/{booking_id}/start")
-async def driver_start(booking_id: str, user=Depends(require_roles("driver"))):
-    b = await db.bookings.find_one({"id": booking_id})
-    if not b or b.get("driver_id") != user["id"]:
-        raise HTTPException(403, "Forbidden")
-    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": "en_route", "updated_at": now_iso()}})
-    return {"ok": True}
-
-
-@api.post("/bookings/{booking_id}/complete")
-async def driver_complete(booking_id: str, payload: CompleteIn, user=Depends(require_roles("driver"))):
-    b = await db.bookings.find_one({"id": booking_id})
-    if not b or b.get("driver_id") != user["id"]:
-        raise HTTPException(403, "Forbidden")
-    await db.bookings.update_one({"id": booking_id}, {"$set": {
-        "status": "completed", "before_photos": payload.before_photos,
-        "after_photos": payload.after_photos, "signature_name": payload.signature_name,
-        "pod_at": now_iso(), "updated_at": now_iso()}})
-    payout = round(b["quote_amount"] * (1 - COMMISSION_RATE), 2)
-    await db.payments.insert_one({
-        "id": new_id(), "booking_id": booking_id, "reference": b["reference"],
-        "customer_name": b["customer_name"], "type": "payout", "amount": payout,
-        "status": "pending", "created_at": now_iso()})
-    await db.driver_profiles.update_one({"user_id": user["id"]}, {"$inc": {"completed_jobs": 1, "total_earnings": payout}})
-    return {"ok": True, "payout": payout}
-
-
-@api.get("/driver/earnings")
-async def driver_earnings(user=Depends(require_roles("driver"))):
-    completed = await db.bookings.find({"driver_id": user["id"], "status": "completed"}, {"_id": 0}).to_list(500)
-    gross = round(sum(c["quote_amount"] for c in completed), 2)
-    commission = round(gross * COMMISSION_RATE, 2)
-    payouts = await db.payments.find({"type": "payout", "booking_id": {"$in": [c["id"] for c in completed]}}).to_list(500)
-    payout_due = round(sum(p["amount"] for p in payouts if p["status"] == "pending"), 2)
-    return {
-        "completed_jobs": len(completed), "gross_pay": gross, "commission": commission,
-        "net": round(gross - commission, 2), "payout_due": payout_due, "recent": completed[:10]}
-
-
-# ----------------------------------------------------------------------------
-# Staff / Admin
-# ----------------------------------------------------------------------------
-@api.get("/admin/dashboard")
-async def admin_dashboard(user=Depends(require_roles("staff"))):
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    all_b = await db.bookings.find({}, {"_id": 0}).to_list(1000)
-    payments = await db.payments.find({"status": "paid"}, {"_id": 0}).to_list(2000)
-    week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-    return {
-        "today_jobs": len([b for b in all_b if b.get("date") == today]),
-        "pending_quotes": len([b for b in all_b if b["status"] in ("quoted", "open")]),
-        "unpaid_deposits": len([b for b in all_b if not b.get("deposit_paid") and b["status"] != "cancelled"]),
-        "active_jobs": len([b for b in all_b if b["status"] in ("assigned", "en_route")]),
-        "revenue_week": round(sum(p["amount"] for p in payments if p["created_at"] >= week_ago and p["type"] in ("deposit", "balance")), 2),
-        "pending_drivers": await db.driver_profiles.count_documents({"status": "pending"}),
-        "approved_drivers": await db.driver_profiles.count_documents({"status": "approved"}),
-        "total_bookings": len(all_b),
-        "urgent": [b for b in all_b if b["status"] in ("open", "deposit_paid") and not b.get("driver_id")][:6],
-    }
-
-
-@api.get("/admin/bookings")
-async def admin_bookings(user=Depends(require_roles("staff"))):
-    return await db.bookings.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
-
-
-@api.post("/admin/bookings/{booking_id}/assign")
-async def admin_assign(booking_id: str, payload: AssignIn, user=Depends(require_roles("staff"))):
-    driver = await db.users.find_one({"id": payload.driver_id})
+async def get_current_driver(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> dict:
+    if not creds:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = decode_driver_token(creds.credentials)
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Session expired")
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    driver = await db.drivers.find_one({"id": payload["sub"]})
     if not driver:
-        raise HTTPException(404, "Driver not found")
-    b = await db.bookings.find_one({"id": booking_id})
-    if not b:
-        raise HTTPException(404, "Booking not found")
-    new_status = "assigned" if b.get("deposit_paid") else b["status"]
-    await db.bookings.update_one({"id": booking_id}, {"$set": {
-        "driver_id": driver["id"], "driver_name": driver["name"],
-        "driver_phone": driver.get("phone"), "driver_email": driver["email"],
-        "status": new_status, "updated_at": now_iso()}})
-    return {"ok": True}
+        raise HTTPException(status_code=401, detail="Driver not found")
+    return clean(driver)
 
 
-@api.post("/admin/bookings/{booking_id}/status")
-async def admin_set_status(booking_id: str, body: Dict[str, str], user=Depends(require_roles("staff"))):
-    status_val = body.get("status")
-    allowed = {"pending", "quoted", "open", "deposit_paid", "assigned", "en_route", "completed", "cancelled"}
-    if status_val not in allowed:
-        raise HTTPException(400, "Invalid status")
-    await db.bookings.update_one({"id": booking_id}, {"$set": {"status": status_val, "updated_at": now_iso()}})
-    return {"ok": True}
+async def get_current_customer(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> dict:
+    if not creds:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(creds.credentials, JWT_SECRET, algorithms=[JWT_ALGO])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Session expired")
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    if payload.get("role") != "customer":
+        raise HTTPException(status_code=403, detail="Not a customer token")
+    customer = await db.customers.find_one({"email": payload.get("sub")})
+    if not customer:
+        raise HTTPException(status_code=401, detail="Customer not found")
+    return clean(customer)
 
 
-@api.get("/admin/drivers")
-async def admin_drivers(user=Depends(require_roles("staff"))):
-    return await db.driver_profiles.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+def customer_public(c: dict) -> dict:
+    c = clean(c)
+    c.pop("password_hash", None)
+    return c
 
 
-@api.post("/admin/drivers/{driver_id}/verify")
-async def admin_verify(driver_id: str, payload: VerifyIn, user=Depends(require_roles("staff"))):
-    profile = await db.driver_profiles.find_one({"user_id": driver_id})
-    if not profile:
-        raise HTTPException(404, "Driver not found")
-    upd: Dict[str, Any] = {"status": payload.decision}
-    if payload.documents:
-        # Rebuild the whole documents map to avoid dotted-path conflicts when a
-        # slot is still null (e.g. never uploaded).
-        docs = dict(profile.get("documents") or {})
-        for dt, st in payload.documents.items():
-            existing = docs.get(dt)
-            existing = dict(existing) if isinstance(existing, dict) else {"image": None, "note": None}
-            existing["status"] = st
-            existing["updated_at"] = now_iso()
-            docs[dt] = existing
-        upd["documents"] = docs
-    await db.driver_profiles.update_one({"user_id": driver_id}, {"$set": upd})
-    return {"ok": True}
+def driver_badge(completed: int) -> str:
+    """Tier badge based on completed marketplace jobs."""
+    if completed >= 50:
+        return "Platinum"
+    if completed >= 20:
+        return "Gold"
+    if completed >= 5:
+        return "Silver"
+    return "Bronze"
 
 
-@api.get("/admin/payments")
-async def admin_payments(user=Depends(require_roles("staff"))):
-    rows = await db.payments.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
-    summary = {
-        "deposits": round(sum(r["amount"] for r in rows if r["type"] == "deposit" and r["status"] == "paid"), 2),
-        "payouts_due": round(sum(r["amount"] for r in rows if r["type"] == "payout" and r["status"] == "pending"), 2),
-        "payouts_paid": round(sum(r["amount"] for r in rows if r["type"] == "payout" and r["status"] == "paid"), 2),
-    }
-    return {"payments": rows, "summary": summary}
+def driver_public(d: dict) -> dict:
+    d = clean(d)
+    d.pop("password_hash", None)
+    d["completedJobs"] = int(d.get("completedJobs", 0))
+    d["badge"] = driver_badge(d["completedJobs"])
+    d["rating"] = round(float(d.get("rating", 0) or 0), 1)
+    d["reviewCount"] = int(d.get("reviewCount", 0))
+    d["totalEarnings"] = round(float(d.get("totalEarnings", 0) or 0), 2)
+    d["featured"] = bool(d.get("featured", False))
+    d["stripeConnected"] = bool(d.get("stripeAccountId"))
+    d["payoutsEnabled"] = bool(d.get("payoutsEnabled", False))
+    d["detailsSubmitted"] = bool(d.get("detailsSubmitted", False))
+    return d
 
 
-@api.post("/admin/payments/{payment_id}/payout")
-async def mark_payout(payment_id: str, user=Depends(require_roles("staff"))):
-    await db.payments.update_one({"id": payment_id}, {"$set": {"status": "paid"}})
-    return {"ok": True}
-
-
-@api.get("/admin/support")
-async def admin_support(user=Depends(require_roles("staff"))):
-    return await db.support_messages.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
-
-
-@api.post("/admin/support/reply")
-async def admin_reply(payload: SupportIn, user=Depends(require_roles("staff"))):
-    await _log_message(payload.channel, payload.content, user["name"], booking_id=payload.booking_id, direction="outbound")
-    return {"ok": True}
-
-
-@api.get("/admin/calendar")
-async def admin_calendar(user=Depends(require_roles("staff"))):
-    return await db.calendar_events.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
-
-
-@api.get("/admin/reports")
-async def admin_reports(user=Depends(require_roles("staff"))):
-    bookings = await db.bookings.find({}, {"_id": 0}).to_list(1000)
-    completed = [b for b in bookings if b["status"] == "completed"]
-    cancelled = [b for b in bookings if b["status"] == "cancelled"]
-    per_vehicle: Dict[str, int] = {}
-    for b in completed:
-        v = b.get("vehicle_type", "unknown")
-        per_vehicle[v] = per_vehicle.get(v, 0) + 1
-    drivers = await db.driver_profiles.find({}, {"_id": 0}).to_list(500)
-    driver_perf = sorted(
-        [{"name": d["name"], "completed_jobs": d.get("completed_jobs", 0),
-          "rating": d.get("rating", 0), "earnings": round(d.get("total_earnings", 0), 2)} for d in drivers],
-        key=lambda x: x["completed_jobs"], reverse=True)
+def driver_card(d: dict) -> dict:
+    """Minimal public driver profile shown to a customer alongside a bid."""
+    completed = int(d.get("completedJobs", 0))
     return {
-        "revenue_total": round(sum(b["quote_amount"] for b in completed), 2),
-        "completed": len(completed), "cancelled": len(cancelled),
-        "jobs_per_vehicle": per_vehicle, "driver_performance": driver_perf}
+        "id": d.get("id"), "name": d.get("name"), "vehicleType": d.get("vehicleType"),
+        "vehicleMakeModel": d.get("vehicleMakeModel"), "businessName": d.get("businessName"),
+        "rating": round(float(d.get("rating", 0) or 0), 1), "reviewCount": int(d.get("reviewCount", 0)),
+        "completedJobs": completed, "badge": driver_badge(completed),
+        "featured": bool(d.get("featured", False)),
+    }
 
 
-# ----------------------------------------------------------------------------
-# Seed
-# ----------------------------------------------------------------------------
-async def seed():
-    if await db.users.find_one({"email": "admin@streamvans.com"}):
+async def _resolve_viewer(token: Optional[str]):
+    """Map a bearer token to ('staff', payload) / ('driver', driver_doc) / (None, None)."""
+    if not token:
+        return None, None
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+    except jwt.PyJWTError:
+        return None, None
+    role = payload.get("role")
+    if role == "staff":
+        return "staff", payload
+    if role == "driver":
+        driver = await db.drivers.find_one({"id": payload.get("sub")})
+        if driver:
+            return "driver", driver
+    return None, None
+
+
+# ---------------- Routes ----------------
+@api_router.get("/")
+async def root():
+    return {"message": "StreamVans Ltd API"}
+
+
+@api_router.get("/health")
+async def health():
+    # Lightweight liveness probe - no DB call so it always responds fast.
+    return {"status": "ok"}
+
+
+@api_router.get("/config")
+async def config():
+    stripe_mode = "live" if STRIPE_API_KEY.startswith("sk_live") else "test"
+    return {"categories": CATEGORIES, "packages": PACKAGES, "resources": RESOURCES,
+            "timeSlots": TIME_SLOTS, "vatRate": VAT_RATE, "stripeMode": stripe_mode}
+
+
+@api_router.post("/auth/staff/login")
+async def staff_login(data: LoginInput):
+    if data.email == STAFF_EMAIL and data.password == STAFF_PASSWORD:
+        return {"token": create_token(data.email), "email": data.email}
+    raise HTTPException(status_code=401, detail="Invalid credentials")
+
+
+@api_router.post("/quote")
+async def quote(data: QuoteInput):
+    pkg = find_package(data.category, data.packageId)
+    if not pkg:
+        raise HTTPException(status_code=400, detail="Invalid package")
+    return compute_quote(pkg, data.fields)
+
+
+@api_router.post("/quote-request")
+async def quote_request(data: QuoteRequestInput, background_tasks: BackgroundTasks):
+    record = {
+        "id": f"QR-{uuid.uuid4().hex[:8].upper()}",
+        "createdAt": now_iso(),
+        **data.dict(),
+        "status": "New",
+    }
+    await db.quote_requests.insert_one(record)
+    background_tasks.add_task(send_quote_request, dict(record))
+    return {"ok": True, "id": record["id"]}
+
+
+@api_router.get("/quote-requests")
+async def list_quote_requests(_: dict = Depends(require_staff)):
+    docs = await db.quote_requests.find({}, {"_id": 0}).sort("createdAt", -1).to_list(1000)
+    return docs
+
+
+@api_router.get("/availability")
+async def availability(date: str):
+    # Fetch all bookings & blocks for the date once (2 queries total), then
+    # compute availability per resource/slot in memory (avoids N+1 queries).
+    bookings = await db.bookings.find(
+        {"date": date, "status": {"$ne": "Cancelled"}},
+        {"resource": 1, "slot": 1, "_id": 0},
+    ).to_list(1000)
+    blocks = await db.blocks.find(
+        {"date": date},
+        {"resource": 1, "slot": 1, "_id": 0},
+    ).to_list(1000)
+
+    taken = {}  # resource_id -> list of occupied slots
+    for entry in [*bookings, *blocks]:
+        taken.setdefault(entry["resource"], []).append(entry["slot"])
+
+    result = []
+    for r in RESOURCES:
+        occupied = taken.get(r["id"], [])
+        cap = resource_capacity(r["id"])
+        free = [slot for slot in TIME_SLOTS
+                if _conflict_count(occupied, slot) < cap]
+        result.append({**r, "freeSlots": free, "available": len(free) > 0})
+    return result
+
+
+@api_router.get("/availability/check")
+async def availability_check(category: str, resource: str, date: str, slot: str):
+    """Public, privacy-safe availability check. Returns ONLY whether the selected
+    service/vehicle/date/time is bookable — never capacity, slot counts or fleet numbers."""
+    valid = next((r for r in RESOURCES if r["id"] == resource and r["category"] == category), None)
+    if not valid:
+        raise HTTPException(status_code=400, detail="Invalid service or vehicle selection.")
+    if slot not in TIME_SLOTS:
+        raise HTTPException(status_code=400, detail="Invalid time selection.")
+    return {"available": await availability_for_resource(resource, date, slot)}
+
+
+@api_router.get("/admin/availability")
+async def admin_availability(date: str, _: dict = Depends(require_staff)):
+    """Admin-only capacity grid: capacity / booked / remaining per vehicle per slot."""
+    bookings = await db.bookings.find(
+        {"date": date, "status": {"$ne": "Cancelled"}}, {"resource": 1, "slot": 1, "_id": 0},
+    ).to_list(1000)
+    blocks = await db.blocks.find({"date": date}, {"resource": 1, "slot": 1, "_id": 0}).to_list(1000)
+    taken = {}
+    for e in [*bookings, *blocks]:
+        taken.setdefault(e["resource"], []).append(e["slot"])
+    result = []
+    for r in RESOURCES:
+        cap = resource_capacity(r["id"])
+        occupied = taken.get(r["id"], [])
+        slots = []
+        for s in TIME_SLOTS:
+            booked = min(_conflict_count(occupied, s), cap)
+            slots.append({"slot": s, "capacity": cap, "booked": booked, "remaining": cap - booked})
+        result.append({**r, "capacity": cap, "slots": slots})
+    return result
+
+
+# ---------------- Google Calendar integration ----------------
+
+def _gcal_category(cat: str) -> str:
+    return "Rental" if cat == "Vehicle Rental" else cat
+
+
+def _gcal_payment_tag(booking: dict) -> str:
+    ps = (booking.get("paymentStatus") or "").lower()
+    if ps == "paid":
+        return "Paid"
+    if ps in ("deposit_paid", "deposit"):
+        return "Deposit Paid"
+    return "Deposit Unpaid"
+
+
+def _gcal_payment_line(booking: dict) -> str:
+    choice = booking.get("paymentChoice") or "Pay on site"
+    ps = (booking.get("paymentStatus") or "unpaid").lower()
+    if ps == "paid":
+        return f"{choice} — paid"
+    if ps in ("deposit_paid", "deposit"):
+        return f"{choice} — deposit paid"
+    return f"{choice} — unpaid"
+
+
+def _gcal_slot_times(date: str, slot: str):
+    """Map 'YYYY-MM-DD' + slot label to RFC3339 start/end datetimes (no tz offset; tz set separately)."""
+    prefix = next((p for p in gcal.SLOT_TIMES if (slot or "").startswith(p)), "Morning")
+    sh, sm, eh, em = gcal.SLOT_TIMES[prefix]
+    start = f"{date}T{sh:02d}:{sm:02d}:00"
+    end = f"{date}T{eh:02d}:{em:02d}:00"
+    return start, end
+
+
+def _build_calendar_event(booking: dict) -> dict:
+    first_name = (booking.get("customerName") or "").split(" ")[0] or "Customer"
+    cat = _gcal_category(booking.get("category", ""))
+    pkg = booking.get("package", "")
+    ref = booking.get("id", "")
+    pickup = booking.get("pickup") or "—"
+    dropoff = booking.get("dropoff") or "—"
+    items = booking.get("notes") or "—"
+    start, end = _gcal_slot_times(booking.get("date", ""), booking.get("slot", ""))
+
+    title = f"{ref} | {cat} | {pkg} | {first_name} | {_gcal_payment_tag(booking)}"
+    description = (
+        f"Booking Ref: {ref}\n"
+        f"Customer: {booking.get('customerName', '')}\n"
+        f"Phone: {booking.get('phone', '')}\n"
+        f"Email: {booking.get('email', '')}\n\n"
+        f"Service: {cat} — {pkg}\n"
+        f"Payment: {_gcal_payment_line(booking)}\n"
+        f"Deposit: 30% required\n"
+        f"Status: {booking.get('status', '')}\n\n"
+        f"Pickup:\n{pickup}\n\n"
+        f"Drop-off:\n{dropoff}\n\n"
+        f"Items:\n{items}\n\n"
+        f"Notes:\nCustomer must pay deposit to secure vehicle and staff."
+    )
+    return {
+        "summary": title,
+        "location": f"Pickup: {pickup} — Drop-off: {dropoff}",
+        "description": description,
+        "start": {"dateTime": start, "timeZone": gcal.TZ},
+        "end": {"dateTime": end, "timeZone": gcal.TZ},
+    }
+
+
+def _job_event_times(job: dict):
+    """Return (start, end) Google event time objects for a job (timed if slot known, else all-day)."""
+    date = (job.get("date") or "").strip()
+    tp = job.get("timePreference") or ""
+
+    def all_day(d: str):
+        try:
+            nxt = (datetime.strptime(d, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        except Exception:
+            d = now_iso()[:10]
+            nxt = (datetime.strptime(d, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        return {"date": d}, {"date": nxt}
+
+    if len(date) == 10 and date[4] == "-":
+        prefix = next((p for p in gcal.SLOT_TIMES if tp.startswith(p)), None)
+        if prefix:
+            sh, sm, eh, em = gcal.SLOT_TIMES[prefix]
+            return ({"dateTime": f"{date}T{sh:02d}:{sm:02d}:00", "timeZone": gcal.TZ},
+                    {"dateTime": f"{date}T{eh:02d}:{em:02d}:00", "timeZone": gcal.TZ})
+        return all_day(date)
+    return all_day((job.get("createdAt") or now_iso())[:10])
+
+
+def _build_job_calendar_event(job: dict) -> dict:
+    first_name = (job.get("customerName") or "").split(" ")[0] or "Customer"
+    jt = job.get("jobType", "Job")
+    ref = job.get("id", "")
+    route = f"{job.get('pickupArea') or '—'} → {job.get('deliveryArea') or '—'}"
+    pickup = job.get("pickupFull") or job.get("pickupArea") or "—"
+    dropoff = job.get("deliveryFull") or job.get("deliveryArea") or "—"
+    items = job.get("itemDescription") or "—"
+    paid = (job.get("paymentStatus") or "").lower() == "paid"
+    pay_tag = "Paid (escrow held)" if paid else "Unpaid"
+    status = (job.get("status") or "open").title()
+    start, end = _job_event_times(job)
+    title = f"{ref} | {jt} | {route} | {first_name} | {pay_tag}"
+    description = (
+        f"Job Ref: {ref}\n"
+        f"Customer: {job.get('customerName', '')}\n"
+        f"Phone: {job.get('customerPhone', '')}\n"
+        f"Email: {job.get('customerEmail', '')}\n\n"
+        f"Job Type: {jt}\n"
+        f"Route: {route}\n"
+        f"Budget: {job.get('budget') or '—'}\n"
+        f"Payment: {pay_tag}\n"
+        f"Status: {status}\n\n"
+        f"Pickup:\n{pickup}\n\n"
+        f"Drop-off:\n{dropoff}\n\n"
+        f"Items:\n{items}\n\n"
+        f"Access notes:\n{job.get('accessNotes') or '—'}"
+    )
+    return {
+        "summary": title,
+        "location": f"Pickup: {pickup} — Drop-off: {dropoff}",
+        "description": description,
+        "start": start,
+        "end": end,
+    }
+
+
+async def _sync_calendar(collection: str, doc: dict, body: dict):
+    """Create or update (if calendarEventId exists) a Google Calendar event. Best-effort."""
+    try:
+        if not gcal.configured():
+            return
+        s = await db.settings.find_one({"key": gcal.SETTINGS_KEY})
+        if not s or not s.get("refresh_token"):
+            return
+        rt, cal = s["refresh_token"], s.get("calendarId", "primary")
+        eid = doc.get("calendarEventId")
+        if eid:
+            ev = await asyncio.to_thread(gcal.update_event, rt, cal, eid, body)
+        else:
+            ev = await asyncio.to_thread(gcal.create_event, rt, cal, body)
+        await db[collection].update_one(
+            {"id": doc["id"]},
+            {"$set": {"calendarEventId": ev.get("id"), "calendarLink": ev.get("htmlLink")}},
+        )
+    except Exception as e:
+        logger.warning("Calendar sync failed for %s: %s", doc.get("id"), e)
+
+
+async def _remove_calendar(collection: str, doc: dict):
+    try:
+        eid = doc.get("calendarEventId")
+        if not eid or not gcal.configured():
+            return
+        s = await db.settings.find_one({"key": gcal.SETTINGS_KEY})
+        if not s or not s.get("refresh_token"):
+            return
+        await asyncio.to_thread(gcal.delete_event, s["refresh_token"], s.get("calendarId", "primary"), eid)
+        await db[collection].update_one({"id": doc["id"]}, {"$unset": {"calendarEventId": "", "calendarLink": ""}})
+    except Exception as e:
+        logger.warning("Calendar delete failed for %s: %s", doc.get("id"), e)
+
+
+async def sync_booking_calendar(booking_id: str):
+    b = await db.bookings.find_one({"id": booking_id})
+    if b:
+        await _sync_calendar("bookings", b, _build_calendar_event(b))
+
+
+async def delete_booking_calendar(booking_id: str):
+    b = await db.bookings.find_one({"id": booking_id})
+    if b:
+        await _remove_calendar("bookings", b)
+
+
+async def sync_job_calendar(job_id: str):
+    j = await db.jobs.find_one({"id": job_id})
+    if j:
+        await _sync_calendar("jobs", j, _build_job_calendar_event(j))
+
+
+async def delete_job_calendar(job_id: str):
+    j = await db.jobs.find_one({"id": job_id})
+    if j:
+        await _remove_calendar("jobs", j)
+
+
+@api_router.get("/calendar/status")
+async def calendar_status(_: dict = Depends(require_staff)):
+    s = await db.settings.find_one({"key": gcal.SETTINGS_KEY}, {"_id": 0})
+    return {
+        "configured": gcal.configured(),
+        "connected": bool(s and s.get("refresh_token")),
+        "email": (s or {}).get("email", ""),
+        "connectedAt": (s or {}).get("connectedAt", ""),
+    }
+
+
+@api_router.get("/calendar/login")
+async def calendar_login(origin_url: str, _: dict = Depends(require_staff)):
+    if not gcal.configured():
+        raise HTTPException(status_code=400, detail="Google Calendar is not configured on the server.")
+    return {"authorization_url": gcal.auth_url(origin_url)}
+
+
+@api_router.post("/calendar/disconnect")
+async def calendar_disconnect(_: dict = Depends(require_staff)):
+    await db.settings.delete_one({"key": gcal.SETTINGS_KEY})
+    return {"ok": True}
+
+
+@api_router.get("/oauth/calendar/callback")
+async def calendar_callback(code: str = None, state: str = None, error: str = None):
+    origin = gcal.decode_state(state) if state else ""
+    if error or not code or not origin:
+        return RedirectResponse(f"{origin}/staff?calendar=error")
+    try:
+        tokens = await asyncio.to_thread(gcal.exchange_code, code, origin)
+        access = tokens.get("access_token", "")
+        email = await asyncio.to_thread(gcal.get_email, access) if access else ""
+        existing = await db.settings.find_one({"key": gcal.SETTINGS_KEY})
+        refresh = tokens.get("refresh_token") or (existing or {}).get("refresh_token")
+        if not refresh:
+            return RedirectResponse(f"{origin}/staff?calendar=error")
+        await db.settings.update_one(
+            {"key": gcal.SETTINGS_KEY},
+            {"$set": {
+                "key": gcal.SETTINGS_KEY,
+                "refresh_token": refresh,
+                "email": email,
+                "calendarId": (existing or {}).get("calendarId", "primary"),
+                "connectedAt": now_iso(),
+            }},
+            upsert=True,
+        )
+        return RedirectResponse(f"{origin}/staff?calendar=connected")
+    except Exception as e:
+        logger.warning("Calendar OAuth callback failed: %s", e)
+        return RedirectResponse(f"{origin}/staff?calendar=error")
+
+
+@api_router.post("/bookings")
+async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
+    pkg = find_package(data.category, data.packageId)
+    if not pkg:
+        raise HTTPException(status_code=400, detail="Invalid package")
+    if not (data.termsAccepted and data.privacyAccepted and data.insuranceAccepted and data.accuracyAccepted):
+        raise HTTPException(status_code=400, detail="All policies must be accepted")
+    if not await availability_for_resource(pkg["resource"], data.bookingDate, data.timeSlot):
+        raise HTTPException(status_code=409, detail="Resource not available for the selected date/slot")
+
+    q = compute_quote(pkg, data.fields)
+    booking = {
+        "id": gen_booking_id(),
+        "createdAt": now_iso(),
+        "customerName": data.customerName,
+        "email": data.email,
+        "phone": data.phone,
+        "createdBy": data.createdBy,
+        "category": data.category,
+        "packageId": data.packageId,
+        "package": pkg["name"],
+        "resource": pkg["resource"],
+        "date": data.bookingDate,
+        "slot": data.timeSlot,
+        "pickup": data.pickup,
+        "dropoff": data.dropoff,
+        "notes": data.notes,
+        "breakdown": q["breakdown"],
+        "subtotal": q["subtotal"],
+        "vat": q["vat"],
+        "total": q["total"],
+        "paymentChoice": data.paymentChoice,
+        "paymentStatus": "unpaid",
+        "status": "Awaiting Payment" if data.paymentChoice == "Pay online" else "Confirmed",
+    }
+    await db.bookings.insert_one(booking)
+    background_tasks.add_task(send_booking_confirmation, dict(booking))
+    background_tasks.add_task(send_admin_notification, clean(dict(booking)), "created")
+    background_tasks.add_task(sync_booking_calendar, booking["id"])
+    return clean(booking)
+
+
+@api_router.post("/bookings/started")
+async def booking_started(data: BookingStartedInput, background_tasks: BackgroundTasks):
+    """Lightweight abandoned-cart signal: notify admin a booking was started
+    but not yet completed. Does not persist to the bookings collection."""
+    pkg = find_package(data.category, data.packageId)
+    if pkg:
+        q = compute_quote(pkg, data.fields)
+    else:
+        q = {"breakdown": [], "subtotal": 0, "vat": 0, "total": 0}
+    draft = {
+        "id": gen_booking_id(),
+        "createdAt": now_iso(),
+        "customerName": data.customerName,
+        "email": data.email,
+        "phone": data.phone,
+        "createdBy": "Customer online",
+        "category": data.category,
+        "package": pkg["name"] if pkg else data.packageId,
+        "date": data.bookingDate,
+        "slot": data.timeSlot,
+        "pickup": data.pickup,
+        "dropoff": data.dropoff,
+        "notes": data.notes,
+        "breakdown": q["breakdown"],
+        "subtotal": q["subtotal"],
+        "vat": q["vat"],
+        "total": q["total"],
+        "paymentChoice": data.paymentChoice,
+        "paymentStatus": "unpaid",
+        "status": "Started (incomplete)",
+    }
+    background_tasks.add_task(send_admin_notification, draft, "started")
+    return {"ok": True}
+
+
+@api_router.get("/bookings")
+async def list_bookings(_: dict = Depends(require_staff)):
+    projection = {"_id": 0, "id": 1, "date": 1, "slot": 1, "package": 1,
+                  "customerName": 1, "email": 1, "phone": 1, "total": 1,
+                  "status": 1, "paymentStatus": 1, "category": 1, "createdAt": 1}
+    docs = await db.bookings.find({}, projection).sort("createdAt", -1).to_list(1000)
+    return [clean(d) for d in docs]
+
+
+@api_router.get("/bookings/{booking_id}")
+async def get_booking(booking_id: str):
+    doc = await db.bookings.find_one({"id": booking_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return clean(doc)
+
+
+@api_router.post("/bookings/{booking_id}/resend-confirmation")
+async def resend_confirmation(booking_id: str, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
+    booking = await db.bookings.find_one({"id": booking_id})
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    background_tasks.add_task(send_booking_confirmation, clean(booking))
+    if booking.get("paymentStatus") == "paid":
+        background_tasks.add_task(send_payment_confirmation, clean(booking))
+    return {"ok": True}
+
+
+@api_router.patch("/bookings/{booking_id}/status")
+async def update_status(booking_id: str, data: StatusUpdate, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
+    res = await db.bookings.update_one({"id": booking_id}, {"$set": {"status": data.status}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    booking = await db.bookings.find_one({"id": booking_id})
+    if booking:
+        if data.status == "Cancelled":
+            background_tasks.add_task(send_admin_notification, clean(booking), "cancelled")
+            background_tasks.add_task(delete_booking_calendar, booking_id)
+        else:
+            if data.status == "Confirmed":
+                background_tasks.add_task(send_admin_notification, clean(booking), "confirmed")
+            background_tasks.add_task(sync_booking_calendar, booking_id)
+    return {"ok": True}
+
+
+@api_router.post("/blocks")
+async def create_block(data: BlockInput, _: dict = Depends(require_staff)):
+    block = {"id": f"BLK-{uuid.uuid4().hex[:8]}", "createdAt": now_iso(),
+             "resource": data.resource, "date": data.date, "slot": data.slot,
+             "note": data.note or "Blocked by staff", "status": "Blocked"}
+    await db.blocks.insert_one(block)
+    return clean(block)
+
+
+@api_router.get("/blocks")
+async def list_blocks():
+    projection = {"_id": 0, "id": 1, "resource": 1, "date": 1, "slot": 1, "note": 1, "createdAt": 1}
+    docs = await db.blocks.find({}, projection).sort("createdAt", -1).to_list(1000)
+    return [clean(d) for d in docs]
+
+
+@api_router.delete("/blocks/{block_id}")
+async def delete_block(block_id: str, _: dict = Depends(require_staff)):
+    res = await db.blocks.delete_one({"id": block_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Block not found")
+    return {"ok": True}
+
+
+# ---------------- Payments ----------------
+def get_stripe(request: Request) -> StripeCheckout:
+    host_url = str(request.base_url)
+    webhook_url = f"{host_url}api/webhook/stripe"
+    return StripeCheckout(api_key=STRIPE_API_KEY, webhook_url=webhook_url)
+
+
+@api_router.post("/payments/checkout/session")
+async def create_checkout(data: CheckoutInput, request: Request):
+    booking = await db.bookings.find_one({"id": data.bookingId})
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+
+    amount = float(booking["total"])  # server-side amount, never from frontend
+    booking_total = round(amount, 2)
+    deposit_min = round(booking_total * DEPOSIT_RATE, 2)
+
+    # Decide how much to charge now. Defaults to the full total.
+    pay_now = booking_total
+    payment_type = "full"
+    if data.amount is not None:
+        pay_now = round(float(data.amount), 2)
+        payment_type = data.paymentType if data.paymentType in ("deposit", "custom") else "custom"
+        if pay_now < deposit_min - 0.01:
+            raise HTTPException(status_code=400,
+                                detail=f"Minimum payment is the 30% deposit (\u00a3{deposit_min:.2f}).")
+        if pay_now > booking_total + 0.01:
+            raise HTTPException(status_code=400, detail="Payment cannot exceed the booking total.")
+    is_deposit = pay_now + 0.01 < booking_total
+
+    origin = data.origin_url.rstrip("/")
+    success_url = f"{origin}/?session_id={{CHECKOUT_SESSION_ID}}#booking"
+    cancel_url = f"{origin}/#booking"
+    metadata = {"bookingId": booking["id"], "email": booking["email"],
+                "paymentType": payment_type, "isDeposit": str(is_deposit)}
+
+    stripe_checkout = get_stripe(request)
+    req = CheckoutSessionRequest(amount=pay_now, currency="gbp",
+                                 success_url=success_url, cancel_url=cancel_url, metadata=metadata)
+    session: CheckoutSessionResponse = await stripe_checkout.create_checkout_session(req)
+
+    txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session.session_id,
+           "bookingId": booking["id"], "email": booking["email"], "amount": pay_now,
+           "bookingTotal": booking_total, "paymentType": payment_type, "isDeposit": is_deposit,
+           "currency": "gbp", "metadata": metadata, "payment_status": "initiated", "status": "open"}
+    await db.payment_transactions.insert_one(txn)
+    return {"url": session.url, "session_id": session.session_id}
+
+
+@api_router.get("/payments/checkout/status/{session_id}")
+async def checkout_status(session_id: str, request: Request, background_tasks: BackgroundTasks):
+    txn = await db.payment_transactions.find_one({"session_id": session_id})
+    if not txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    stripe_checkout = get_stripe(request)
+    try:
+        status: CheckoutStatusResponse = await stripe_checkout.get_checkout_status(session_id)
+    except Exception as e:  # noqa: BLE001
+        # A failed lookup (expired/unknown session, transient Stripe/proxy error, or a
+        # key/account mismatch) must never 500 the return-from-payment poll. Fall back to
+        # the last known status stored locally so the frontend can degrade gracefully.
+        logger.warning("Stripe status lookup failed for %s: %s", session_id, e)
+        return {"status": txn.get("status", "open"),
+                "payment_status": txn.get("payment_status", "initiated"),
+                "amount_total": None, "currency": txn.get("currency", "gbp")}
+
+    # Only update + flip booking once (idempotent)
+    already_paid = txn.get("payment_status") == "paid"
+    await db.payment_transactions.update_one(
+        {"session_id": session_id},
+        {"$set": {"payment_status": status.payment_status, "status": status.status, "updatedAt": now_iso()}},
+    )
+    if status.payment_status == "paid" and not already_paid:
+        if txn.get("kind") == "job":
+            await _finalize_job_payment(txn)
+        else:
+            booking = await _apply_payment_to_booking(txn)
+            if booking:
+                background_tasks.add_task(send_payment_confirmation, clean(booking))
+                background_tasks.add_task(send_admin_notification, clean(booking), "payment_success")
+    elif status.status == "expired" and not already_paid and txn.get("kind") != "job":
+        booking = await db.bookings.find_one({"id": txn["bookingId"]})
+        if booking and not txn.get("failure_notified"):
+            await db.payment_transactions.update_one(
+                {"session_id": session_id}, {"$set": {"failure_notified": True}},
+            )
+            background_tasks.add_task(send_admin_notification, clean(booking), "payment_failed")
+
+    return {"status": status.status, "payment_status": status.payment_status,
+            "amount_total": status.amount_total, "currency": status.currency}
+
+
+async def _apply_payment_to_booking(txn: dict) -> Optional[dict]:
+    """Mark a booking paid (or deposit-paid) based on the txn amount; return the booking."""
+    booking = await db.bookings.find_one({"id": txn["bookingId"]})
+    if not booking:
+        return None
+    total = round(float(booking.get("total") or 0), 2)
+    paid = round(float(txn.get("amount") or total), 2)
+    is_deposit = paid + 0.01 < total
+    update = {
+        "amountPaid": paid,
+        "balanceDue": round(max(total - paid, 0), 2),
+        "paymentStatus": "deposit_paid" if is_deposit else "paid",
+        "paymentType": txn.get("paymentType", "full"),
+        "status": "Confirmed",
+    }
+    await db.bookings.update_one({"id": txn["bookingId"]}, {"$set": update})
+    booking.update(update)
+    asyncio.create_task(sync_booking_calendar(txn["bookingId"]))
+    return clean(booking)
+
+
+async def _finalize_paid_booking(txn: dict) -> None:
+    """Mark a booking paid/confirmed and send customer + admin emails (webhook path)."""
+    booking = await _apply_payment_to_booking(txn)
+    if not booking:
         return
-    logger.info("Seeding StreamVans demo data...")
-    passwords = {
-        "admin@streamvans.com": "Admin123!", "customer@streamvans.com": "Customer123!",
-        "driver@streamvans.com": "Driver123!", "tom@streamvans.com": "Driver123!"}
+    try:
+        send_payment_confirmation(clean(booking))
+        send_admin_notification(clean(booking), "payment_success")
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Payment email failed: {e}")
 
-    def mk_user(name, email, role, phone, address=None):
-        return {"id": new_id(), "name": name, "email": email,
-                "password_hash": pwd_hash.hash(passwords[email]), "role": role,
-                "phone": phone, "address": address, "created_at": now_iso()}
 
-    admin = mk_user("Sarah Admin", "admin@streamvans.com", "staff", "01382699500")
-    customer = mk_user("James Carter", "customer@streamvans.com", "customer", "+447700900002", "12 Oak Lane, Dundee")
-    driver = mk_user("Mike Driver", "driver@streamvans.com", "driver", "+447700900003")
-    tom = mk_user("Tom Newman", "tom@streamvans.com", "driver", "+447700900009")
-    await db.users.insert_many([admin, customer, driver, tom])
+@api_router.post("/webhook/stripe")
+async def stripe_webhook(request: Request):
+    body = await request.body()
+    sig = request.headers.get("Stripe-Signature")
+    stripe_checkout = get_stripe(request)
+    try:
+        event = await stripe_checkout.handle_webhook(body, sig)
+    except Exception as e:
+        logger.error(f"Webhook error: {e}")
+        raise HTTPException(status_code=400, detail="Invalid webhook")
 
-    await db.driver_profiles.insert_one({
-        "id": driver["id"], "user_id": driver["id"], "name": driver["name"], "email": driver["email"],
-        "phone": driver["phone"], "status": "approved",
-        "documents": {dt: {"status": "approved", "image": None, "note": None, "updated_at": now_iso()} for dt in DOC_TYPES},
-        "dvla_code": "Ab3 9xY zK7",
-        "availability": {"days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "times": ["AM", "PM"], "areas": ["Dundee", "Edinburgh", "Glasgow"]},
-        "vehicle_type": "luton", "rating": 4.8, "completed_jobs": 0, "total_earnings": 0.0, "created_at": now_iso()})
-    await db.driver_profiles.insert_one({
-        "id": tom["id"], "user_id": tom["id"], "name": tom["name"], "email": tom["email"],
-        "phone": tom["phone"], "status": "pending",
-        "documents": {dt: ({"status": "pending", "image": None, "note": None, "updated_at": now_iso()} if dt in ("licence", "insurance") else None) for dt in DOC_TYPES},
-        "dvla_code": "Pq1 2rS tU4",
-        "availability": {"days": ["Sat", "Sun"], "times": ["AM"], "areas": ["Perth"]},
-        "vehicle_type": "transit", "rating": 0, "completed_jobs": 0, "total_earnings": 0.0, "created_at": now_iso()})
+    if not event.session_id:
+        return {"received": True}
+    txn = await db.payment_transactions.find_one({"session_id": event.session_id})
+    if not txn or txn.get("payment_status") == "paid":
+        return {"received": True}
 
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    await db.payment_transactions.update_one(
+        {"session_id": event.session_id},
+        {"$set": {"payment_status": event.payment_status, "updatedAt": now_iso()}},
+    )
+    if event.payment_status == "paid":
+        if txn.get("kind") == "job":
+            await _finalize_job_payment(txn)
+        else:
+            await _finalize_paid_booking(txn)
+    return {"received": True}
 
-    def mk_booking(kind, service, pickup, pp, dropoff, dp, time_slot, items, item_count, helpers, vehicle, status, deposit_paid=False, budget=None):
-        dist = estimate_distance(pp, dp)
-        q = compute_quote(service, dist, helpers, item_count, vehicle)
-        return {"id": new_id(), "type": kind, "reference": make_reference(),
-                "customer_id": customer["id"], "customer_name": customer["name"],
-                "customer_phone": customer["phone"], "customer_email": customer["email"],
-                "service": service, "pickup": pickup, "pickup_postcode": pp, "dropoff": dropoff,
-                "dropoff_postcode": dp, "date": today, "time_slot": time_slot, "items": items,
-                "item_count": item_count, "helpers": helpers, "vehicle_type": vehicle, "photos": [],
-                "distance_km": q["distance_km"], "subtotal": q["subtotal"], "vat": q["vat"], "total": q["total"],
-                "quote_amount": q["quote_amount"], "deposit_amount": q["deposit_amount"],
-                "balance_due": q["balance_due"], "commission": q["commission"], "budget": budget,
-                "deposit_paid": deposit_paid, "status": status,
-                "driver_id": None, "driver_name": None, "driver_phone": None, "driver_email": None,
-                "before_photos": [], "after_photos": [], "signature_name": None, "pod_at": None,
-                "created_at": now_iso(), "updated_at": now_iso()}
 
-    b1 = mk_booking("direct", "removals", "12 Oak Lane, Dundee", "DD1 2AB", "48 Elm Road, Edinburgh", "EH1 4DY",
-                    "10:00", "2-bed flat: sofa, fridge, boxes", 20, 2, "luton", "quoted")
-    b2 = mk_booking("marketplace", "vehicle_transport", "Liverpool Docks", "L3 1AB", "London Bridge", "SE1 9GF",
-                    "14:00", "BMW 3 Series, non-runner", 1, 0, "transporter", "open", budget=300)
-    b3 = mk_booking("direct", "single_item", "IKEA Dundee", "DD2 4TF", "9 Birch Ave, Perth", "PH1 3AA",
-                    "16:00", "Wardrobe (flat pack)", 1, 1, "transit", "deposit_paid", deposit_paid=True)
-    await db.bookings.insert_many([b1, b2, b3])
+# ================= MARKETPLACE: DRIVER AUTH =================
+@api_router.post("/drivers/register")
+async def driver_register(data: DriverRegisterInput):
+    email = data.email.lower().strip()
+    if await db.drivers.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="An account with this email already exists.")
+    driver_id = f"DRV-{uuid.uuid4().hex[:8].upper()}"
+    doc = {
+        "id": driver_id, "name": data.name.strip(), "email": email, "phone": data.phone.strip(),
+        "password_hash": hash_password(data.password),
+        "vehicleType": data.vehicleType, "vehicleReg": data.vehicleReg, "vehicleMakeModel": data.vehicleMakeModel,
+        "businessName": data.businessName, "businessNumber": data.businessNumber, "rightToWork": data.rightToWork,
+        "coverageArea": data.coverageArea, "yearsExperience": data.yearsExperience,
+        "servicesOffered": data.servicesOffered, "about": data.about,
+        "status": "pending", "documents": [], "rating": 0, "reviewCount": 0, "createdAt": now_iso(),
+    }
+    await db.drivers.insert_one(doc)
+    return {"token": create_driver_token(driver_id, email), "driver": driver_public(doc)}
 
-    await db.support_messages.insert_many([
-        {"id": new_id(), "channel": "whatsapp", "content": "Hello StreamVans, can I get an urgent quote for a piano move from Dundee to Perth?",
-         "name": customer["name"], "customer_id": customer["id"], "booking_id": None, "direction": "inbound", "read": False, "created_at": now_iso()},
-        {"id": new_id(), "channel": "email", "content": f"Deposit received for {b3['reference']}. Thank you!",
-         "name": customer["name"], "customer_id": customer["id"], "booking_id": b3["id"], "direction": "outbound", "read": True, "created_at": now_iso()}])
-    logger.info("Seed complete.")
+
+@api_router.post("/drivers/login")
+async def driver_login(data: DriverLoginInput):
+    email = data.email.lower().strip()
+    driver = await db.drivers.find_one({"email": email})
+    if not driver or not verify_password(data.password, driver.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    return {"token": create_driver_token(driver["id"], email), "driver": driver_public(driver)}
+
+
+@api_router.get("/drivers/me")
+async def driver_me(driver: dict = Depends(get_current_driver)):
+    return driver_public(driver)
+
+
+class ConnectOnboardInput(BaseModel):
+    origin_url: str
+
+
+@api_router.post("/drivers/connect/onboard")
+async def driver_connect_onboard(data: ConnectOnboardInput, driver: dict = Depends(get_current_driver)):
+    """Create (or reuse) the driver's Stripe Express account and return an onboarding link."""
+    account_id = driver.get("stripeAccountId")
+    try:
+        if not account_id:
+            account_id = create_express_account(driver["email"], driver.get("name", ""))
+            await db.drivers.update_one({"id": driver["id"]}, {"$set": {"stripeAccountId": account_id}})
+        origin = data.origin_url.rstrip("/")
+        url = create_account_link(
+            account_id,
+            refresh_url=f"{origin}/driver/dashboard?connect=refresh",
+            return_url=f"{origin}/driver/dashboard?connect=done",
+        )
+        return {"url": url}
+    except Exception as e:  # noqa: BLE001
+        logger.error("Stripe Connect onboarding failed for %s: %s", driver["id"], e)
+        msg = str(e)
+        if "signed up for Connect" in msg:
+            raise HTTPException(
+                status_code=400,
+                detail="Stripe Connect isn't enabled on the StreamVans Stripe account yet. "
+                       "An admin must enable Connect at dashboard.stripe.com/connect, then try again.",
+            )
+        raise HTTPException(status_code=400, detail="Could not start Stripe payout setup. Please try again.")
+
+
+@api_router.get("/drivers/connect/status")
+async def driver_connect_status(driver: dict = Depends(get_current_driver)):
+    account_id = driver.get("stripeAccountId")
+    if not account_id:
+        return {"connected": False, "payoutsEnabled": False, "detailsSubmitted": False, "chargesEnabled": False}
+    try:
+        st = get_account_status(account_id)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Connect status lookup failed for %s: %s", driver["id"], e)
+        return {"connected": True, "payoutsEnabled": bool(driver.get("payoutsEnabled")),
+                "detailsSubmitted": bool(driver.get("detailsSubmitted")), "chargesEnabled": bool(driver.get("chargesEnabled"))}
+    await db.drivers.update_one({"id": driver["id"]}, {"$set": {
+        "payoutsEnabled": st["payoutsEnabled"], "chargesEnabled": st["chargesEnabled"],
+        "detailsSubmitted": st["detailsSubmitted"],
+    }})
+    return {"connected": True, **st}
+
+
+@api_router.post("/drivers/connect/login-link")
+async def driver_connect_login_link(driver: dict = Depends(get_current_driver)):
+    """Express dashboard link so connected drivers can view payouts/balance."""
+    account_id = driver.get("stripeAccountId")
+    if not account_id:
+        raise HTTPException(status_code=400, detail="Set up payouts first.")
+    try:
+        return {"url": create_login_link(account_id)}
+    except Exception as e:  # noqa: BLE001
+        logger.error("Connect login link failed: %s", e)
+        raise HTTPException(status_code=502, detail="Could not open your Stripe dashboard.")
+
+
+# ================= UPLOADS =================
+async def _store_upload(file: UploadFile, owner_type: str, owner_id: str, doc_type: str) -> dict:
+    ext = file.filename.rsplit(".", 1)[-1].lower() if file.filename and "." in file.filename else ""
+    if ext not in ALLOWED_EXT:
+        raise HTTPException(status_code=400, detail="Unsupported file type. Use JPG, PNG, WEBP, HEIC or PDF.")
+    data = await file.read()
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=400, detail="File too large (max 15 MB).")
+    file_id = uuid.uuid4().hex
+    path = f"{APP_NAME}/{owner_type}/{owner_id}/{file_id}.{ext}"
+    ctype = file.content_type or content_type_for(file.filename)
+    result = put_object(path, data, ctype)
+    rec = {
+        "id": file_id, "storage_path": result["path"], "original_filename": file.filename,
+        "content_type": ctype, "size": result.get("size", len(data)),
+        "ownerType": owner_type, "ownerId": owner_id, "docType": doc_type,
+        "is_deleted": False, "created_at": now_iso(),
+    }
+    await db.files.insert_one(rec)
+    return rec
+
+
+@api_router.post("/uploads/driver-doc")
+async def upload_driver_doc(docType: str = Form(...), file: UploadFile = File(...),
+                            driver: dict = Depends(get_current_driver)):
+    rec = await _store_upload(file, "driver", driver["id"], docType)
+    await db.drivers.update_one(
+        {"id": driver["id"]},
+        {"$push": {"documents": {"type": docType, "fileId": rec["id"],
+                                 "originalFilename": rec["original_filename"], "uploadedAt": rec["created_at"]}}},
+    )
+    return {"fileId": rec["id"], "docType": docType}
+
+
+@api_router.post("/uploads/job-photo")
+async def upload_job_photo(file: UploadFile = File(...)):
+    ext = file.filename.rsplit(".", 1)[-1].lower() if file.filename and "." in file.filename else ""
+    if ext not in {"jpg", "jpeg", "png", "webp", "heic"}:
+        raise HTTPException(status_code=400, detail="Photos must be JPG, PNG, WEBP or HEIC.")
+    rec = await _store_upload(file, "job", "unassigned", "job-photo")
+    return {"fileId": rec["id"]}
+
+
+# ---- base64 uploads (mobile app sends data URIs) ----
+class DocBase64Input(BaseModel):
+    docType: str
+    filename: str = "document.jpg"
+    dataUrl: str
+
+
+class PhotoBase64Input(BaseModel):
+    filename: str = "photo.jpg"
+    dataUrl: str
+
+
+def _decode_data_url(data_url: str) -> bytes:
+    import base64 as _b64
+    if "," in data_url:
+        data_url = data_url.split(",", 1)[1]
+    return _b64.b64decode(data_url)
+
+
+async def _store_bytes(data: bytes, filename: str, owner_type: str, owner_id: str, doc_type: str) -> dict:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "jpg"
+    if ext not in ALLOWED_EXT:
+        ext = "jpg"
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=400, detail="File too large (max 15 MB).")
+    file_id = uuid.uuid4().hex
+    path = f"{APP_NAME}/{owner_type}/{owner_id}/{file_id}.{ext}"
+    ctype = MIME_TYPES.get(ext, "image/jpeg") if False else content_type_for(f"x.{ext}")
+    result = put_object(path, data, ctype)
+    rec = {
+        "id": file_id, "storage_path": result["path"], "original_filename": filename,
+        "content_type": ctype, "size": result.get("size", len(data)),
+        "ownerType": owner_type, "ownerId": owner_id, "docType": doc_type,
+        "is_deleted": False, "created_at": now_iso(),
+    }
+    await db.files.insert_one(rec)
+    return rec
+
+
+@api_router.post("/uploads/driver-doc-base64")
+async def upload_driver_doc_base64(data: DocBase64Input, driver: dict = Depends(get_current_driver)):
+    rec = await _store_bytes(_decode_data_url(data.dataUrl), data.filename, "driver", driver["id"], data.docType)
+    await db.drivers.update_one(
+        {"id": driver["id"]},
+        {"$push": {"documents": {"type": data.docType, "fileId": rec["id"],
+                                 "originalFilename": rec["original_filename"], "uploadedAt": rec["created_at"]}}},
+    )
+    return {"fileId": rec["id"], "docType": data.docType}
+
+
+@api_router.post("/uploads/job-photo-base64")
+async def upload_job_photo_base64(data: PhotoBase64Input):
+    rec = await _store_bytes(_decode_data_url(data.dataUrl), data.filename, "job", "unassigned", "job-photo")
+    return {"fileId": rec["id"]}
+
+
+@api_router.get("/files/{file_id}")
+async def serve_file(file_id: str, authorization: Optional[str] = Header(None), token: Optional[str] = Query(None)):
+    rec = await db.files.find_one({"id": file_id, "is_deleted": False})
+    if not rec:
+        raise HTTPException(status_code=404, detail="File not found")
+    bearer = token or (authorization[7:] if authorization and authorization.startswith("Bearer ") else None)
+    role, viewer = await _resolve_viewer(bearer)
+    if rec["ownerType"] == "driver":
+        allowed = role == "staff" or (role == "driver" and viewer and viewer.get("id") == rec["ownerId"])
+    else:  # job photo — staff or any verified driver
+        allowed = role == "staff" or (role == "driver" and viewer and viewer.get("status") == "verified")
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Not authorized to view this file")
+    content, ctype = get_object(rec["storage_path"])
+    return Response(content=content, media_type=rec.get("content_type", ctype))
+
+
+# ================= JOBS =================
+# UK postcode outward code (e.g. "DD1", "EH3", "SW1A"). Matched at the start of a postcode.
+_UK_POSTCODE_RE = re.compile(r"\b([A-Z]{1,2}\d[A-Z\d]?)\s*\d[A-Z]{2}\b", re.IGNORECASE)
+
+
+def _extract_area(full_address: str) -> str:
+    """Privacy-safe 'general area' derived server-side from a full address.
+
+    Priority: UK postcode outward code -> city (last comma segment) -> "" (no leak).
+    NEVER returns the full street address, even when the input has no commas.
+    """
+    if not full_address:
+        return ""
+    text = full_address.strip()
+    m = _UK_POSTCODE_RE.search(text)
+    if m:
+        return m.group(1).upper()
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    if len(parts) >= 2:
+        # Last segment is typically the city/town. Strip any trailing postcode fragment.
+        city = parts[-1]
+        city = re.sub(r"\b[A-Z]{1,2}\d[A-Z\d]?\b", "", city, flags=re.IGNORECASE).strip()
+        return city or parts[-1]
+    # Single segment, no comma, no postcode: cannot safely identify an area -> hide it.
+    return ""
+
+
+def _job_public(j: dict) -> dict:
+    """Privacy-safe job for drivers: general areas only, NO contact / full address."""
+    return {
+        "id": j["id"], "jobType": j.get("jobType"), "pickupArea": j.get("pickupArea"),
+        "deliveryArea": j.get("deliveryArea"), "date": j.get("date"), "timePreference": j.get("timePreference"),
+        "itemDescription": j.get("itemDescription"), "accessNotes": j.get("accessNotes"),
+        "budget": j.get("budget"), "photos": j.get("photos", []), "status": j.get("status"),
+        "createdAt": j.get("createdAt"),
+    }
+
+
+@api_router.post("/jobs")
+async def create_job(data: JobPostInput, background_tasks: BackgroundTasks):
+    job_id = f"JOB-{uuid.uuid4().hex[:8].upper()}"
+    customer_token = uuid.uuid4().hex
+    site_origin = (data.originUrl or PUBLIC_BASE_URL).rstrip("/")
+    doc = {"id": job_id, **data.dict(), "photos": data.photoFileIds, "status": "open", "createdAt": now_iso()}
+    for k in ("photoFileIds", "originUrl"):
+        doc.pop(k, None)
+    # Privacy: derive the driver-visible general area server-side and DISCARD any
+    # client-supplied area so the full street address can never leak pre-deposit.
+    doc["pickupArea"] = _extract_area(data.pickupFull)
+    doc["deliveryArea"] = _extract_area(data.deliveryFull)
+    doc["customerToken"] = customer_token
+    doc["siteOrigin"] = site_origin
+    doc["bidCount"] = 0
+    doc["paymentStatus"] = "unpaid"
+    doc["assignedDriverId"] = None
+    doc["acceptedBidId"] = None
+    await db.jobs.insert_one(doc)
+    if data.photoFileIds:
+        await db.files.update_many({"id": {"$in": data.photoFileIds}}, {"$set": {"ownerId": job_id}})
+    manage_url = f"{site_origin}/job/{job_id}?token={customer_token}"
+    background_tasks.add_task(send_job_posted, clean(doc), manage_url)
+    background_tasks.add_task(sync_job_calendar, job_id)
+    return {"ok": True, "id": job_id, "token": customer_token, "manageUrl": manage_url}
+
+
+def _manage_url(job: dict) -> str:
+    origin = (job.get("siteOrigin") or PUBLIC_BASE_URL).rstrip("/")
+    return f"{origin}/job/{job['id']}?token={job.get('customerToken', '')}"
+
+
+def _bid_public(bid: dict, driver: Optional[dict]) -> dict:
+    return {
+        "id": bid["id"], "amount": round(float(bid.get("amount", 0)), 2),
+        "message": bid.get("message", ""), "etaText": bid.get("etaText", ""),
+        "status": bid.get("status", "submitted"), "createdAt": bid.get("createdAt"),
+        "driver": driver_card(driver) if driver else {"name": "StreamVans partner"},
+    }
+
+
+async def _bids_for_job(job_id: str) -> List[dict]:
+    bids = await db.bids.find({"jobId": job_id}, {"_id": 0}).sort("amount", 1).to_list(500)
+    out = []
+    for b in bids:
+        d = await db.drivers.find_one({"id": b.get("driverId")})
+        out.append(_bid_public(b, d))
+    # Featured (premium) drivers surface first, then by lowest price.
+    out.sort(key=lambda x: (not x["driver"].get("featured", False), x["amount"]))
+    return out
+
+
+def _is_expired(job: dict) -> bool:
+    """An open job whose scheduled date has passed is treated as expired."""
+    if job.get("status") != "open":
+        return False
+    d = job.get("date")
+    return bool(d) and d < datetime.now(timezone.utc).date().isoformat()
+
+
+def _job_customer_view(job: dict, bids: List[dict], assigned: Optional[dict]) -> dict:
+    paid = job.get("paymentStatus") == "paid"
+    view = {
+        "id": job["id"], "jobType": job.get("jobType"), "status": job.get("status"),
+        "paymentStatus": job.get("paymentStatus", "unpaid"),
+        "pickupFull": job.get("pickupFull"), "deliveryFull": job.get("deliveryFull"),
+        "date": job.get("date"), "timePreference": job.get("timePreference"),
+        "itemDescription": job.get("itemDescription"), "accessNotes": job.get("accessNotes"),
+        "budget": job.get("budget"), "photos": job.get("photos", []),
+        "customerName": job.get("customerName"), "createdAt": job.get("createdAt"),
+        "bids": bids, "acceptedBidId": job.get("acceptedBidId"),
+        "acceptedAmount": job.get("acceptedAmount"), "reviewed": bool(job.get("reviewed")),
+        "rating": job.get("rating"), "expired": _is_expired(job),
+        "refundStatus": job.get("refundStatus"),
+        "dispute": job.get("dispute"),
+    }
+    # Driver contact is unlocked for the customer only after the escrow deposit is paid.
+    if paid and assigned:
+        view["driver"] = {**driver_card(assigned), "phone": assigned.get("phone"), "email": assigned.get("email")}
+        if job.get("status") in ("en_route", "loading", "delivered") and job.get("driverLocation"):
+            view["driverLocation"] = job["driverLocation"]
+    return view
+
+
+@api_router.get("/jobs/{job_id}/manage")
+async def manage_job(job_id: str, token: str = Query(...)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    bids = await _bids_for_job(job_id)
+    assigned = None
+    if job.get("assignedDriverId"):
+        assigned = await db.drivers.find_one({"id": job["assignedDriverId"]})
+    return _job_customer_view(job, bids, assigned)
+
+
+# ---------------- Bidding (drivers) ----------------
+@api_router.post("/jobs/{job_id}/bids")
+async def submit_bid(job_id: str, data: BidInput, driver: dict = Depends(get_current_driver)):
+    if driver.get("status") != "verified":
+        raise HTTPException(status_code=403, detail="Your account must be verified to bid.")
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "open":
+        raise HTTPException(status_code=400, detail="This job is no longer accepting bids.")
+    if data.amount <= 0:
+        raise HTTPException(status_code=400, detail="Bid amount must be greater than zero.")
+    existing = await db.bids.find_one({"jobId": job_id, "driverId": driver["id"]})
+    now = now_iso()
+    if existing:
+        await db.bids.update_one(
+            {"id": existing["id"]},
+            {"$set": {"amount": round(data.amount, 2), "message": data.message,
+                      "etaText": data.etaText, "updatedAt": now}},
+        )
+        bid_id = existing["id"]
+    else:
+        bid_id = f"BID-{uuid.uuid4().hex[:8].upper()}"
+        await db.bids.insert_one({
+            "id": bid_id, "jobId": job_id, "driverId": driver["id"], "driverName": driver.get("name"),
+            "amount": round(data.amount, 2), "message": data.message, "etaText": data.etaText,
+            "status": "submitted", "createdAt": now,
+        })
+        await db.jobs.update_one({"id": job_id}, {"$inc": {"bidCount": 1}})
+    background_tasks_email = clean(job)
+    try:
+        send_new_bid(background_tasks_email, _manage_url(job), driver_card(driver), round(data.amount, 2))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("new-bid email skipped: %s", e)
+    return {"ok": True, "id": bid_id, "updated": bool(existing)}
+
+
+@api_router.get("/drivers/my-bids")
+async def my_bids(driver: dict = Depends(get_current_driver)):
+    bids = await db.bids.find({"driverId": driver["id"]}, {"_id": 0}).sort("createdAt", -1).to_list(500)
+    out = []
+    for b in bids:
+        job = await db.jobs.find_one({"id": b["jobId"]})
+        if not job:
+            continue
+        won = job.get("assignedDriverId") == driver["id"]
+        out.append({
+            **b,
+            "job": _job_public(job) if not won else None,
+            "jobStatus": job.get("status"),
+            "won": won,
+        })
+    return out
+
+
+@api_router.get("/drivers/my-jobs")
+async def my_jobs(driver: dict = Depends(get_current_driver)):
+    """Jobs assigned to this driver (won + paid): full address + customer contact unlocked."""
+    jobs = await db.jobs.find(
+        {"assignedDriverId": driver["id"]}, {"_id": 0, "customerToken": 0}
+    ).sort("createdAt", -1).to_list(500)
+    return jobs
+
+
+ACTIVE_FLOW = ["accepted", "en_route", "loading", "delivered"]
+
+
+@api_router.patch("/jobs/{job_id}/driver-status")
+async def driver_update_status(job_id: str, data: JobStatusInput, driver: dict = Depends(get_current_driver)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("assignedDriverId") != driver["id"]:
+        raise HTTPException(status_code=404, detail="Job not found")
+    new_status = data.status
+    if new_status not in ("en_route", "loading", "delivered"):
+        raise HTTPException(status_code=400, detail="Invalid status update.")
+    cur = job.get("status")
+    if cur not in ACTIVE_FLOW or ACTIVE_FLOW.index(new_status) <= ACTIVE_FLOW.index(cur):
+        raise HTTPException(status_code=400, detail="That status change is not allowed from the current state.")
+    await db.jobs.update_one({"id": job_id}, {"$set": {"status": new_status, "statusUpdatedAt": now_iso()}})
+    try:
+        send_job_status_update(clean(job), _manage_url(job), new_status)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("status email skipped: %s", e)
+    return {"ok": True, "status": new_status}
+
+
+# ---------------- Accept bid + escrow payment (customer) ----------------
+@api_router.post("/jobs/{job_id}/accept-bid")
+async def accept_bid(job_id: str, data: AcceptBidInput, request: Request):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != data.token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "open":
+        raise HTTPException(status_code=400, detail="A driver has already been booked for this job.")
+    bid = await db.bids.find_one({"id": data.bidId, "jobId": job_id})
+    if not bid:
+        raise HTTPException(status_code=404, detail="Bid not found")
+    amount = round(float(bid["amount"]), 2)
+
+    origin = data.origin_url.rstrip("/")
+    success_url = f"{origin}/job/{job_id}?token={data.token}&session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{origin}/job/{job_id}?token={data.token}"
+    metadata = {"kind": "job", "jobId": job_id, "bidId": data.bidId, "email": job.get("customerEmail", "")}
+
+    stripe_checkout = get_stripe(request)
+    req = CheckoutSessionRequest(amount=amount, currency="gbp",
+                                 success_url=success_url, cancel_url=cancel_url, metadata=metadata)
+    session: CheckoutSessionResponse = await stripe_checkout.create_checkout_session(req)
+
+    txn = {"id": str(uuid.uuid4()), "createdAt": now_iso(), "session_id": session.session_id,
+           "kind": "job", "jobId": job_id, "bidId": data.bidId, "driverId": bid["driverId"],
+           "email": job.get("customerEmail", ""), "amount": amount, "currency": "gbp",
+           "metadata": metadata, "payment_status": "initiated", "status": "open"}
+    await db.payment_transactions.insert_one(txn)
+    return {"url": session.url, "session_id": session.session_id}
+
+
+async def _apply_payment_to_job(txn: dict) -> Optional[dict]:
+    """On paid escrow: assign the driver, hold funds, compute commission, decline other bids."""
+    job = await db.jobs.find_one({"id": txn["jobId"]})
+    if not job or job.get("paymentStatus") == "paid":
+        return None
+    amount = round(float(txn.get("amount") or 0), 2)
+    commission = round(amount * COMMISSION_RATE, 2)
+    earnings = round(amount - commission, 2)
+    update = {
+        "status": "accepted", "paymentStatus": "paid", "escrowStatus": "held", "payoutStatus": "held",
+        "assignedDriverId": txn["driverId"], "acceptedBidId": txn["bidId"], "acceptedAmount": amount,
+        "commission": commission, "driverEarnings": earnings, "paidAt": now_iso(),
+    }
+    await db.jobs.update_one({"id": job["id"]}, {"$set": update})
+    await db.bids.update_one({"id": txn["bidId"]}, {"$set": {"status": "accepted"}})
+    await db.bids.update_many(
+        {"jobId": job["id"], "id": {"$ne": txn["bidId"]}}, {"$set": {"status": "declined"}}
+    )
+    job.update(update)
+    asyncio.create_task(sync_job_calendar(job["id"]))
+    return job
+
+
+async def _finalize_job_payment(txn: dict) -> None:
+    job = await _apply_payment_to_job(txn)
+    if not job:
+        return
+    driver = await db.drivers.find_one({"id": job["assignedDriverId"]})
+    try:
+        send_job_confirmed_customer(clean(job), _manage_url(job), driver_card(driver) if driver else {})
+        if driver:
+            send_bid_won_driver(driver, clean(job))
+        send_admin_notification(_job_as_booking(job), "payment_success")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("job payment emails skipped: %s", e)
+
+
+def _job_as_booking(job: dict) -> dict:
+    """Adapt a marketplace job to the admin-notification shape (reuses booking email template)."""
+    return {
+        "id": job.get("id"), "status": job.get("status"), "paymentChoice": "Escrow (online)",
+        "paymentStatus": job.get("paymentStatus"), "customerName": job.get("customerName"),
+        "email": job.get("customerEmail"), "phone": job.get("customerPhone"),
+        "category": "Marketplace", "package": job.get("jobType"),
+        "date": job.get("date"), "slot": job.get("timePreference"),
+        "pickup": job.get("pickupFull"), "dropoff": job.get("deliveryFull"),
+        "notes": job.get("itemDescription"), "createdBy": "Customer (marketplace)",
+        "total": job.get("acceptedAmount"), "subtotal": job.get("acceptedAmount"), "vat": 0,
+    }
+
+
+# ---------------- Completion + review (customer) ----------------
+async def _attempt_auto_payout(job: dict) -> dict:
+    """Try to auto-transfer the driver's 95% earnings via Stripe Connect.
+
+    Returns the payout fields to set on the job. Falls back to 'due' (manual admin
+    payout) when the driver hasn't completed Stripe Connect onboarding.
+    """
+    driver = await db.drivers.find_one({"id": job.get("assignedDriverId")})
+    earnings = round(float(job.get("driverEarnings") or 0), 2)
+    if driver and driver.get("stripeAccountId") and driver.get("payoutsEnabled") and earnings > 0:
+        try:
+            transfer_id = create_transfer(driver["stripeAccountId"], earnings, job["id"])
+            logger.info("Auto-payout £%.2f to driver %s for job %s (transfer %s)",
+                        earnings, driver["id"], job["id"], transfer_id)
+            return {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso(),
+                    "payoutMethod": "stripe_connect", "transferId": transfer_id}
+        except Exception as e:  # noqa: BLE001
+            logger.error("Auto-payout transfer failed for job %s: %s", job["id"], e)
+    return {"payoutStatus": "due"}
+
+
+@api_router.post("/jobs/{job_id}/confirm-complete")
+async def confirm_complete(job_id: str, background_tasks: BackgroundTasks, token: str = Query(...)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "delivered":
+        raise HTTPException(status_code=400, detail="The job must be marked delivered before you can confirm completion.")
+
+    payout = await _attempt_auto_payout(job)
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"status": "completed", "completedAt": now_iso(), **payout}},
+    )
+    job.update({"status": "completed", **payout})
+    background_tasks.add_task(sync_job_calendar, job_id)
+
+    driver_id = job.get("assignedDriverId")
+    if driver_id:
+        await db.drivers.update_one(
+            {"id": driver_id},
+            {"$inc": {"completedJobs": 1, "totalEarnings": round(float(job.get("driverEarnings") or 0), 2)}},
+        )
+        driver = await db.drivers.find_one({"id": driver_id})
+        if payout.get("payoutStatus") == "due":  # only nudge admin when a manual payout is needed
+            try:
+                send_payout_due_admin(clean(job), driver_card(driver) if driver else {})
+            except Exception as e:  # noqa: BLE001
+                logger.warning("payout-due email skipped: %s", e)
+    return {"ok": True, "status": "completed", "payoutStatus": payout.get("payoutStatus")}
+
+
+@api_router.post("/jobs/{job_id}/review")
+async def review_job(job_id: str, data: ReviewInput):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != data.token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "completed":
+        raise HTTPException(status_code=400, detail="You can only review a completed job.")
+    if job.get("reviewed"):
+        raise HTTPException(status_code=400, detail="You've already reviewed this job.")
+    if not (1 <= data.rating <= 5):
+        raise HTTPException(status_code=400, detail="Rating must be between 1 and 5.")
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"reviewed": True, "rating": data.rating, "review": data.review, "reviewedAt": now_iso()}},
+    )
+    driver_id = job.get("assignedDriverId")
+    if driver_id:
+        driver = await db.drivers.find_one({"id": driver_id})
+        old_count = int(driver.get("reviewCount", 0))
+        old_rating = float(driver.get("rating", 0) or 0)
+        new_count = old_count + 1
+        new_rating = round((old_rating * old_count + data.rating) / new_count, 2)
+        await db.drivers.update_one(
+            {"id": driver_id}, {"$set": {"rating": new_rating, "reviewCount": new_count}}
+        )
+    return {"ok": True}
+
+
+# ---------------- Live location (driver -> customer) ----------------
+@api_router.post("/jobs/{job_id}/location")
+async def update_location(job_id: str, data: LocationInput, driver: dict = Depends(get_current_driver)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("assignedDriverId") != driver["id"]:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") not in ("accepted", "en_route", "loading", "delivered"):
+        raise HTTPException(status_code=400, detail="Location sharing is only available for active jobs.")
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"driverLocation": {"lat": data.lat, "lng": data.lng, "at": now_iso()}}},
+    )
+    return {"ok": True}
+
+
+# ---------------- Disputes ----------------
+async def _open_dispute(job: dict, by: str, reason: str) -> None:
+    await db.jobs.update_one(
+        {"id": job["id"]},
+        {"$set": {"dispute": {"by": by, "reason": reason, "status": "open", "createdAt": now_iso()}}},
+    )
+    try:
+        send_dispute_admin(clean(job), by, reason)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("dispute email skipped: %s", e)
+
+
+@api_router.post("/jobs/{job_id}/dispute")
+async def raise_dispute(job_id: str, data: DisputeInput):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != data.token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("paymentStatus") != "paid":
+        raise HTTPException(status_code=400, detail="You can only raise a dispute on a booked job.")
+    if (job.get("dispute") or {}).get("status") == "open":
+        raise HTTPException(status_code=400, detail="A dispute is already open for this job.")
+    await _open_dispute(job, "customer", data.reason)
+    return {"ok": True}
+
+
+@api_router.post("/jobs/{job_id}/driver-dispute")
+async def raise_driver_dispute(job_id: str, data: DriverDisputeInput, driver: dict = Depends(get_current_driver)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("assignedDriverId") != driver["id"]:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if (job.get("dispute") or {}).get("status") == "open":
+        raise HTTPException(status_code=400, detail="A dispute is already open for this job.")
+    await _open_dispute(job, "driver", data.reason)
+    return {"ok": True}
+
+
+# ---------------- Customer dashboard (magic link) ----------------
+@api_router.post("/customer/request-access")
+async def customer_request_access(data: CustomerAccessInput, background_tasks: BackgroundTasks):
+    email = data.email.lower().strip()
+    has_jobs = await db.jobs.count_documents({"customerEmail": email})
+    has_bookings = await db.bookings.count_documents({"email": email})
+    # Always respond ok so we don't reveal whether an email is on file.
+    if has_jobs or has_bookings:
+        origin = (data.origin_url or PUBLIC_BASE_URL).rstrip("/")
+        link = f"{origin}/my-jobs?token={create_customer_token(email)}"
+        background_tasks.add_task(send_customer_access_link, email, link)
+    return {"ok": True}
+
+
+@api_router.get("/customer/dashboard")
+async def customer_dashboard(token: str = Query(...)):
+    email = decode_customer_email(token)
+    jobs = await db.jobs.find(
+        {"customerEmail": email}, {"_id": 0, "siteOrigin": 0}
+    ).sort("createdAt", -1).to_list(500)
+    job_list = [{
+        "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
+        "paymentStatus": j.get("paymentStatus"), "pickupArea": j.get("pickupArea"),
+        "deliveryArea": j.get("deliveryArea"), "date": j.get("date"),
+        "acceptedAmount": j.get("acceptedAmount"), "createdAt": j.get("createdAt"),
+        "token": j.get("customerToken"), "kind": "job",
+    } for j in jobs]
+    bookings = await db.bookings.find({"email": email}, {"_id": 0}).sort("createdAt", -1).to_list(500)
+    booking_list = [{
+        "id": b["id"], "category": b.get("category"), "package": b.get("package"),
+        "status": b.get("status"), "paymentStatus": b.get("paymentStatus"),
+        "date": b.get("date") or b.get("bookingDate"), "slot": b.get("slot") or b.get("timeSlot"),
+        "pickup": b.get("pickup"), "dropoff": b.get("dropoff"),
+        "total": b.get("total"), "subtotal": b.get("subtotal"), "vat": b.get("vat"),
+        "createdAt": b.get("createdAt"), "customerName": b.get("customerName"), "kind": "booking",
+    } for b in bookings]
+    return {"email": email, "jobs": job_list, "bookings": booking_list}
+
+
+# ================= CUSTOMER APP ACCOUNTS (mobile) =================
+@api_router.post("/customers/register")
+async def customer_register(data: CustomerRegisterInput):
+    email = data.email.lower().strip()
+    if await db.customers.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="An account with this email already exists.")
+    doc = {
+        "id": f"CUS-{uuid.uuid4().hex[:8].upper()}",
+        "name": data.name.strip(), "email": email, "phone": data.phone.strip(),
+        "address": data.address, "password_hash": hash_password(data.password),
+        "createdAt": now_iso(),
+    }
+    await db.customers.insert_one(doc)
+    return {"token": create_customer_token(email), "customer": customer_public(doc)}
+
+
+@api_router.post("/customers/login")
+async def customer_login(data: CustomerLoginInput):
+    email = data.email.lower().strip()
+    customer = await db.customers.find_one({"email": email})
+    if not customer or not verify_password(data.password, customer.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    return {"token": create_customer_token(email), "customer": customer_public(customer)}
+
+
+@api_router.get("/customers/me")
+async def customer_me(customer: dict = Depends(get_current_customer)):
+    return customer_public(customer)
+
+
+@api_router.get("/customers/my-orders")
+async def customer_my_orders(customer: dict = Depends(get_current_customer)):
+    """Authenticated (bearer) equivalent of /customer/dashboard, keyed to the logged-in email."""
+    email = customer["email"]
+    jobs = await db.jobs.find({"customerEmail": email}, {"_id": 0, "siteOrigin": 0}).sort("createdAt", -1).to_list(500)
+    job_list = [{
+        "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
+        "paymentStatus": j.get("paymentStatus"), "pickupArea": j.get("pickupArea"),
+        "deliveryArea": j.get("deliveryArea"), "date": j.get("date"),
+        "acceptedAmount": j.get("acceptedAmount"), "budget": j.get("budget"),
+        "bidCount": j.get("bidCount", 0), "createdAt": j.get("createdAt"),
+        "token": j.get("customerToken"), "kind": "job",
+    } for j in jobs]
+    bookings = await db.bookings.find({"email": email}, {"_id": 0}).sort("createdAt", -1).to_list(500)
+    booking_list = [{
+        "id": b["id"], "category": b.get("category"), "package": b.get("package"),
+        "status": b.get("status"), "paymentStatus": b.get("paymentStatus"),
+        "date": b.get("date") or b.get("bookingDate"), "slot": b.get("slot") or b.get("timeSlot"),
+        "pickup": b.get("pickup"), "dropoff": b.get("dropoff"),
+        "total": b.get("total"), "subtotal": b.get("subtotal"), "vat": b.get("vat"),
+        "createdAt": b.get("createdAt"), "customerName": b.get("customerName"), "kind": "booking",
+    } for b in bookings]
+    return {"email": email, "customer": customer_public(customer), "jobs": job_list, "bookings": booking_list}
+
+
+
+@api_router.post("/jobs/{job_id}/cancel")
+async def cancel_job(job_id: str, background_tasks: BackgroundTasks, token: str = Query(...)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or job.get("customerToken") != token:
+        raise HTTPException(status_code=404, detail="Job not found")
+    status = job.get("status")
+    if status == "completed":
+        raise HTTPException(status_code=400, detail="A completed job can't be cancelled.")
+    if status == "cancelled":
+        return {"ok": True, "status": "cancelled", "refund": job.get("refundStatus") == "due"}
+    update = {"status": "cancelled", "cancelledAt": now_iso()}
+    refund_due = job.get("paymentStatus") == "paid"
+    if refund_due:
+        # Escrow funds were held -> flag for a manual refund; the driver is NOT paid out.
+        update["refundStatus"] = "due"
+        update["payoutStatus"] = "cancelled"
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    await db.bids.update_many({"jobId": job_id, "status": "submitted"}, {"$set": {"status": "declined"}})
+    background_tasks.add_task(delete_job_calendar, job_id)
+    assigned_id = job.get("assignedDriverId")
+    if assigned_id:
+        driver = await db.drivers.find_one({"id": assigned_id})
+        if driver:
+            try:
+                send_job_cancelled_driver(driver, clean({**job, **update}))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("cancel email skipped: %s", e)
+    return {"ok": True, "status": "cancelled", "refund": refund_due}
+
+
+@api_router.delete("/jobs/{job_id}/bids/me")
+async def withdraw_bid(job_id: str, driver: dict = Depends(get_current_driver)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "open":
+        raise HTTPException(status_code=400, detail="You can only withdraw a bid while the job is still open.")
+    bid = await db.bids.find_one({"jobId": job_id, "driverId": driver["id"]})
+    if not bid:
+        raise HTTPException(status_code=404, detail="You have no bid on this job.")
+    await db.bids.delete_one({"id": bid["id"]})
+    await db.jobs.update_one({"id": job_id}, {"$inc": {"bidCount": -1}})
+    return {"ok": True}
+
+
+@api_router.get("/jobs/available")
+async def available_jobs(driver: dict = Depends(get_current_driver)):
+    if driver.get("status") != "verified":
+        raise HTTPException(status_code=403, detail="Your account must be verified to view jobs.")
+    today = datetime.now(timezone.utc).date().isoformat()
+    # Hide jobs whose scheduled date has already passed (expired) — drivers shouldn't bid on stale jobs.
+    query = {"status": "open", "$or": [{"date": ""}, {"date": None}, {"date": {"$gte": today}}]}
+    jobs = await db.jobs.find(query, {"_id": 0}).sort("createdAt", -1).to_list(500)
+    out = []
+    my = await db.bids.find({"driverId": driver["id"]}, {"_id": 0, "jobId": 1, "amount": 1, "id": 1}).to_list(500)
+    my_map = {b["jobId"]: b for b in my}
+    for j in jobs:
+        pub = _job_public(j)
+        if j["id"] in my_map:
+            pub["myBid"] = {"id": my_map[j["id"]]["id"], "amount": my_map[j["id"]]["amount"]}
+        out.append(pub)
+    return out
+
+
+# ================= ADMIN (staff) =================
+@api_router.get("/admin/drivers")
+async def admin_list_drivers(_: dict = Depends(require_staff)):
+    return await db.drivers.find({}, {"password_hash": 0, "_id": 0}).sort("createdAt", -1).to_list(1000)
+
+
+@api_router.get("/admin/drivers/{driver_id}")
+async def admin_driver_detail(driver_id: str, _: dict = Depends(require_staff)):
+    d = await db.drivers.find_one({"id": driver_id}, {"password_hash": 0, "_id": 0})
+    if not d:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    return d
+
+
+@api_router.patch("/admin/drivers/{driver_id}/status")
+async def admin_set_driver_status(driver_id: str, data: DriverStatusInput, _: dict = Depends(require_staff)):
+    if data.status not in {"pending", "verified", "rejected", "suspended"}:
+        raise HTTPException(status_code=400, detail="Invalid status")
+    res = await db.drivers.update_one(
+        {"id": driver_id},
+        {"$set": {"status": data.status, "adminNote": data.note, "statusUpdatedAt": now_iso()}},
+    )
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    return {"ok": True, "status": data.status}
+
+
+@api_router.get("/admin/jobs")
+async def admin_list_jobs(_: dict = Depends(require_staff)):
+    return await db.jobs.find({}, {"_id": 0}).sort("createdAt", -1).to_list(1000)
+
+
+@api_router.get("/admin/jobs/{job_id}/bids")
+async def admin_job_bids(job_id: str, _: dict = Depends(require_staff)):
+    return await _bids_for_job(job_id)
+
+
+class AdminAssignInput(BaseModel):
+    driverId: str
+
+
+@api_router.post("/admin/jobs/{job_id}/complete")
+async def admin_complete_job(job_id: str, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") == "completed":
+        raise HTTPException(status_code=400, detail="Job is already completed.")
+    if job.get("status") == "cancelled":
+        raise HTTPException(status_code=400, detail="A cancelled job can't be completed.")
+    payout = {}
+    if job.get("paymentStatus") == "paid" and job.get("assignedDriverId"):
+        payout = await _attempt_auto_payout(job)
+    await db.jobs.update_one({"id": job_id}, {"$set": {"status": "completed", "completedAt": now_iso(), **payout}})
+    job.update({"status": "completed", **payout})
+    background_tasks.add_task(sync_job_calendar, job_id)
+    driver_id = job.get("assignedDriverId")
+    if driver_id and job.get("paymentStatus") == "paid":
+        await db.drivers.update_one(
+            {"id": driver_id},
+            {"$inc": {"completedJobs": 1, "totalEarnings": round(float(job.get("driverEarnings") or 0), 2)}},
+        )
+    return {"ok": True, "status": "completed", "payoutStatus": payout.get("payoutStatus")}
+
+
+@api_router.post("/admin/jobs/{job_id}/assign")
+async def admin_assign_job(job_id: str, data: AdminAssignInput, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") in ("completed", "cancelled"):
+        raise HTTPException(status_code=400, detail="Can't assign a completed or cancelled job.")
+    driver = await db.drivers.find_one({"id": data.driverId})
+    if not driver:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    update = {"assignedDriverId": data.driverId, "assignedAt": now_iso()}
+    if job.get("status") == "open":
+        update["status"] = "accepted"
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    job.update(update)
+    background_tasks.add_task(sync_job_calendar, job_id)
+    return {"ok": True, "assignedTo": driver.get("name")}
+
+
+@api_router.delete("/admin/jobs/{job_id}")
+async def admin_delete_job(job_id: str, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("payoutStatus") in ("held", "due"):
+        raise HTTPException(status_code=400, detail="This job has customer funds in escrow. Release the payout or issue a refund before deleting.")
+    await delete_job_calendar(job_id)
+    await db.jobs.delete_one({"id": job_id})
+    await db.bids.delete_many({"jobId": job_id})
+    return {"ok": True}
+
+
+@api_router.get("/admin/payouts")
+async def admin_payouts(_: dict = Depends(require_staff)):
+    """Jobs with funds in escrow: 'held' (in progress) or 'due' (completed, awaiting payout)."""
+    jobs = await db.jobs.find(
+        {"payoutStatus": {"$in": ["held", "due", "paid"]}}, {"_id": 0}
+    ).sort("paidAt", -1).to_list(1000)
+    out = []
+    for j in jobs:
+        d = await db.drivers.find_one({"id": j.get("assignedDriverId")})
+        out.append({
+            "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
+            "payoutStatus": j.get("payoutStatus"), "amount": j.get("acceptedAmount"),
+            "acceptedAmount": j.get("acceptedAmount"),
+            "commission": j.get("commission"), "driverEarnings": j.get("driverEarnings"),
+            "paidAt": j.get("paidAt"), "completedAt": j.get("completedAt"),
+            "payoutPaidAt": j.get("payoutPaidAt"),
+            "driver": driver_card(d) if d else {"name": "—"},
+            "driverPhone": d.get("phone") if d else None, "driverEmail": d.get("email") if d else None,
+        })
+    return out
+
+
+@api_router.patch("/admin/jobs/{job_id}/payout")
+async def admin_mark_payout(job_id: str, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("payoutStatus") != "due":
+        raise HTTPException(status_code=400, detail="Payout can only be released for completed jobs awaiting payout.")
+    driver = await db.drivers.find_one({"id": job.get("assignedDriverId")})
+    earnings = round(float(job.get("driverEarnings") or 0), 2)
+    update = {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso(), "payoutMethod": "manual"}
+    if driver and driver.get("stripeAccountId") and driver.get("payoutsEnabled") and earnings > 0:
+        try:
+            update["transferId"] = create_transfer(driver["stripeAccountId"], earnings, job["id"])
+            update["payoutMethod"] = "stripe_connect"
+        except Exception as e:  # noqa: BLE001
+            logger.error("Admin payout transfer failed for job %s: %s", job_id, e)
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    return {"ok": True, "payoutStatus": "paid", "method": update["payoutMethod"]}
+
+
+@api_router.get("/admin/refunds")
+async def admin_refunds(_: dict = Depends(require_staff)):
+    """Paid jobs that were cancelled and need a manual refund to the customer."""
+    jobs = await db.jobs.find(
+        {"refundStatus": {"$in": ["due", "refunded"]}}, {"_id": 0}
+    ).sort("cancelledAt", -1).to_list(1000)
+    return [{
+        "id": j["id"], "jobType": j.get("jobType"), "acceptedAmount": j.get("acceptedAmount"),
+        "refundStatus": j.get("refundStatus"), "customerName": j.get("customerName"),
+        "customerEmail": j.get("customerEmail"), "customerPhone": j.get("customerPhone"),
+        "cancelledAt": j.get("cancelledAt"), "refundedAt": j.get("refundedAt"),
+    } for j in jobs]
+
+
+@api_router.patch("/admin/jobs/{job_id}/refund")
+async def admin_mark_refund(job_id: str, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("refundStatus") != "due":
+        raise HTTPException(status_code=400, detail="No refund is due for this job.")
+    update = {"refundStatus": "refunded", "refundedAt": now_iso(), "refundMethod": "manual"}
+    txn = await db.payment_transactions.find_one({"kind": "job", "jobId": job_id, "payment_status": "paid"})
+    if txn:
+        try:
+            pi = txn.get("paymentIntentId") or get_session_payment_intent(txn["session_id"])
+            if pi:
+                update["refundId"] = refund_payment_intent(pi)
+                update["refundMethod"] = "stripe"
+        except Exception as e:  # noqa: BLE001
+            logger.error("Stripe refund failed for job %s: %s", job_id, e)
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    return {"ok": True, "refundStatus": "refunded", "method": update["refundMethod"]}
+
+
+
+@api_router.get("/admin/disputes")
+async def admin_disputes(_: dict = Depends(require_staff)):
+    jobs = await db.jobs.find(
+        {"dispute": {"$exists": True}}, {"_id": 0}
+    ).sort("createdAt", -1).to_list(1000)
+    out = []
+    for j in jobs:
+        d = await db.drivers.find_one({"id": j.get("assignedDriverId")})
+        out.append({
+            "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
+            "acceptedAmount": j.get("acceptedAmount"), "dispute": j.get("dispute"),
+            "customerName": j.get("customerName"), "customerEmail": j.get("customerEmail"),
+            "customerPhone": j.get("customerPhone"),
+            "driver": driver_card(d) if d else None,
+            "driverPhone": d.get("phone") if d else None,
+        })
+    return out
+
+
+@api_router.patch("/admin/jobs/{job_id}/dispute")
+async def admin_resolve_dispute(job_id: str, data: DisputeResolveInput, _: dict = Depends(require_staff)):
+    job = await db.jobs.find_one({"id": job_id})
+    if not job or not job.get("dispute"):
+        raise HTTPException(status_code=404, detail="No dispute on this job.")
+    await db.jobs.update_one(
+        {"id": job_id},
+        {"$set": {"dispute.status": "resolved", "dispute.resolution": data.resolution,
+                  "dispute.resolvedAt": now_iso()}},
+    )
+    return {"ok": True, "status": "resolved"}
+
+
+@api_router.patch("/admin/drivers/{driver_id}/featured")
+async def admin_set_featured(driver_id: str, data: FeaturedInput, _: dict = Depends(require_staff)):
+    res = await db.drivers.update_one({"id": driver_id}, {"$set": {"featured": data.featured}})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    return {"ok": True, "featured": data.featured}
+
+
+@api_router.get("/admin/reporting")
+async def admin_reporting(_: dict = Depends(require_staff)):
+    jobs = await db.jobs.find({}, {"_id": 0}).to_list(5000)
+    paid = [j for j in jobs if j.get("paymentStatus") == "paid"]
+    completed = [j for j in jobs if j.get("status") == "completed"]
+    gmv = sum(float(j.get("acceptedAmount") or 0) for j in paid)
+    commission = sum(float(j.get("commission") or 0) for j in paid)
+    driver_earnings = sum(float(j.get("driverEarnings") or 0) for j in paid)
+    payouts_due = sum(float(j.get("driverEarnings") or 0) for j in jobs if j.get("payoutStatus") == "due")
+    refunds_due = sum(float(j.get("acceptedAmount") or 0) for j in jobs if j.get("refundStatus") == "due")
+    open_disputes = len([j for j in jobs if (j.get("dispute") or {}).get("status") == "open"])
+    drivers = await db.drivers.find({}, {"_id": 0, "status": 1, "featured": 1}).to_list(2000)
+    bookings_count = await db.bookings.count_documents({})
+    return {
+        "totalJobs": len(jobs),
+        "openJobs": len([j for j in jobs if j.get("status") == "open"]),
+        "activeJobs": len([j for j in jobs if j.get("status") in ("accepted", "en_route", "loading", "delivered")]),
+        "completedJobs": len(completed),
+        "cancelledJobs": len([j for j in jobs if j.get("status") == "cancelled"]),
+        "gmv": round(gmv, 2),
+        "commission": round(commission, 2),
+        "driverEarnings": round(driver_earnings, 2),
+        "payoutsDue": round(payouts_due, 2),
+        "refundsDue": round(refunds_due, 2),
+        "openDisputes": open_disputes,
+        "totalDrivers": len(drivers),
+        "verifiedDrivers": len([d for d in drivers if d.get("status") == "verified"]),
+        "pendingDrivers": len([d for d in drivers if d.get("status") == "pending"]),
+        "featuredDrivers": len([d for d in drivers if d.get("featured")]),
+        "totalBookings": bookings_count,
+    }
+
+
+app.include_router(api_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+
+
+# ================= SEED (dev/demo data) =================
+async def seed():
+    """Idempotent demo data for local/dev testing of the mobile + web app."""
+    try:
+        if await db.customers.find_one({"email": "customer@streamvans.com"}):
+            return
+        logger.info("Seeding StreamVans demo data...")
+        await db.customers.insert_one({
+            "id": "CUS-DEMO0001", "name": "James Carter", "email": "customer@streamvans.com",
+            "phone": "07700900002", "address": "12 Oak Lane, Dundee",
+            "password_hash": hash_password("Customer123!"), "createdAt": now_iso(),
+        })
+        drv_verified = {
+            "id": "DRV-DEMO0001", "name": "Mike Driver", "email": "driver@streamvans.com",
+            "phone": "07700900003", "password_hash": hash_password("Driver123!"),
+            "vehicleType": "Luton Van", "vehicleReg": "SV12 ABC", "vehicleMakeModel": "Ford Transit Luton",
+            "businessName": "Mike's Removals", "coverageArea": "Dundee, Edinburgh, Glasgow",
+            "yearsExperience": "8", "servicesOffered": "Removals, Logistics", "about": "Experienced mover.",
+            "status": "verified", "documents": [], "rating": 4.8, "reviewCount": 12,
+            "completedJobs": 24, "totalEarnings": 5400.0, "featured": True, "createdAt": now_iso(),
+        }
+        drv_pending = {
+            "id": "DRV-DEMO0002", "name": "Tom Newman", "email": "tom@streamvans.com",
+            "phone": "07700900009", "password_hash": hash_password("Driver123!"),
+            "vehicleType": "Transit Van", "vehicleReg": "SV34 XYZ", "vehicleMakeModel": "Mercedes Sprinter",
+            "coverageArea": "Perth, Dundee", "yearsExperience": "2", "servicesOffered": "Deliveries",
+            "status": "pending", "documents": [], "rating": 0, "reviewCount": 0,
+            "completedJobs": 0, "totalEarnings": 0.0, "featured": False, "createdAt": now_iso(),
+        }
+        await db.drivers.insert_many([drv_verified, drv_pending])
+        future = (datetime.now(timezone.utc) + timedelta(days=5)).date().isoformat()
+        jobs = [
+            {"id": "JOB-DEMO0001", "jobType": "House Removal", "pickupArea": "DD1", "deliveryArea": "EH1",
+             "pickupFull": "12 Oak Lane, Dundee DD1 2AB", "deliveryFull": "48 Elm Road, Edinburgh EH1 4DY",
+             "date": future, "timePreference": "Morning", "itemDescription": "2-bed flat: sofa, fridge, boxes",
+             "accessNotes": "2nd floor, no lift", "budget": "\u00a3250", "customerName": "James Carter",
+             "customerEmail": "customer@streamvans.com", "customerPhone": "07700900002",
+             "photos": [], "status": "open", "customerToken": "demotoken0001", "siteOrigin": PUBLIC_BASE_URL,
+             "bidCount": 0, "paymentStatus": "unpaid", "assignedDriverId": None, "acceptedBidId": None,
+             "createdAt": now_iso()},
+            {"id": "JOB-DEMO0002", "jobType": "Single Item Delivery", "pickupArea": "DD2", "deliveryArea": "PH1",
+             "pickupFull": "IKEA Dundee DD2 4TF", "deliveryFull": "9 Birch Ave, Perth PH1 3AA",
+             "date": future, "timePreference": "Afternoon", "itemDescription": "Wardrobe (flat pack)",
+             "accessNotes": "", "budget": "\u00a390", "customerName": "James Carter",
+             "customerEmail": "customer@streamvans.com", "customerPhone": "07700900002",
+             "photos": [], "status": "open", "customerToken": "demotoken0002", "siteOrigin": PUBLIC_BASE_URL,
+             "bidCount": 0, "paymentStatus": "unpaid", "assignedDriverId": None, "acceptedBidId": None,
+             "createdAt": now_iso()},
+        ]
+        await db.jobs.insert_many(jobs)
+        logger.info("Seed complete.")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Seed skipped: {e}")
 
 
 @app.on_event("startup")
 async def on_startup():
     try:
-        await db.users.create_index("email", unique=True)
-        await db.users.create_index("id")
-        await db.bookings.create_index("id")
+        init_storage()
+        logger.info("Object storage initialized")
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Storage init failed: {e}")
+    try:
+        await db.drivers.create_index("email", unique=True)
+        await db.customers.create_index("email", unique=True)
+        await db.files.create_index("id")
+        await db.jobs.create_index("status")
         await seed()
-    except Exception as e:
-        logger.error(f"Startup error: {e}")
-
-
-@api.get("/")
-async def root():
-    return {"message": "StreamVans API", "status": "ok"}
-
-
-app.include_router(api)
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Index creation skipped: {e}")
 
 
 @app.on_event("shutdown")

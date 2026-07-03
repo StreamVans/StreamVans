@@ -91,3 +91,48 @@ export function nextDays(count: number) {
 }
 
 export const TIME_SLOTS = ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"];
+
+export function titleCase(s?: string) {
+  if (!s) return "";
+  return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export const JOB_STATUS: Record<string, StatusMeta> = {
+  open: { label: "Open for bids", color: colors.brand, bg: colors.brandTint, icon: "megaphone" },
+  accepted: { label: "Booked", color: colors.brand, bg: colors.brandTint, icon: "person" },
+  en_route: { label: "En Route", color: colors.accent, bg: colors.accentTint, icon: "navigate" },
+  loading: { label: "Loading", color: colors.accent, bg: colors.accentTint, icon: "cube" },
+  delivered: { label: "Delivered", color: colors.success, bg: colors.successTint, icon: "checkmark-done" },
+  completed: { label: "Completed", color: colors.success, bg: colors.successTint, icon: "checkmark-done-circle" },
+  cancelled: { label: "Cancelled", color: colors.error, bg: colors.errorTint, icon: "close-circle" },
+};
+export const jobStatusMeta = (s?: string): StatusMeta =>
+  (s && JOB_STATUS[s]) || { label: titleCase(s) || "—", color: colors.textSecondary, bg: colors.surfaceSubtle, icon: "ellipse-outline" };
+
+export const paymentMeta = (s?: string): StatusMeta => {
+  const map: Record<string, StatusMeta> = {
+    paid: { label: "Paid", color: colors.success, bg: colors.successTint, icon: "checkmark-circle" },
+    deposit_paid: { label: "Deposit Paid", color: colors.success, bg: colors.successTint, icon: "card" },
+    unpaid: { label: "Unpaid", color: colors.warning, bg: colors.warningTint, icon: "time" },
+  };
+  return map[s || "unpaid"] || map.unpaid;
+};
+
+export const bookingStatusMeta = (s?: string): StatusMeta => {
+  const map: Record<string, StatusMeta> = {
+    "Awaiting Payment": { label: "Awaiting Payment", color: colors.warning, bg: colors.warningTint, icon: "time" },
+    Confirmed: { label: "Confirmed", color: colors.success, bg: colors.successTint, icon: "checkmark-circle" },
+    Cancelled: { label: "Cancelled", color: colors.error, bg: colors.errorTint, icon: "close-circle" },
+  };
+  return map[s || ""] || { label: s || "—", color: colors.textSecondary, bg: colors.surfaceSubtle, icon: "ellipse-outline" };
+};
+
+export const driverStatusMeta = (s?: string): StatusMeta => {
+  const map: Record<string, StatusMeta> = {
+    verified: { label: "Verified", color: colors.success, bg: colors.successTint, icon: "shield-checkmark" },
+    pending: { label: "Pending review", color: colors.warning, bg: colors.warningTint, icon: "time" },
+    rejected: { label: "Rejected", color: colors.error, bg: colors.errorTint, icon: "close-circle" },
+    suspended: { label: "Suspended", color: colors.error, bg: colors.errorTint, icon: "pause-circle" },
+  };
+  return map[s || "pending"] || map.pending;
+};

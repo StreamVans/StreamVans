@@ -15,7 +15,7 @@ export default function Index() {
     );
   }
   if (!session) return <Redirect href="/(auth)/welcome" />;
-  return <Redirect href={roleHome(session.user.role)} />;
+  return <Redirect href={roleHome(session.role)} />;
 }
 
 const styles = StyleSheet.create({

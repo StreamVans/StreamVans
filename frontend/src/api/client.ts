@@ -1,18 +1,15 @@
 import { storage } from "@/src/utils/storage";
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
-const SESSION_KEY = "sv_session";
+const SESSION_KEY = "sv_session_v2";
+
+// Public site origin — used to build Stripe success/cancel redirect targets and
+// Stripe Connect onboarding return URLs. On mobile we poll status, so the actual
+// redirect page just needs to be a real page (the live website).
+export const SITE_ORIGIN = "https://www.streamvans.com";
 
 export type Role = "customer" | "driver" | "staff";
-export type User = {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-  phone?: string | null;
-  address?: string | null;
-};
-export type Session = { token: string; user: User };
+export type Session = { role: Role; token: string; profile: any };
 
 export async function saveSession(s: Session) {
   await storage.secureSet(SESSION_KEY, s as any);
@@ -28,12 +25,20 @@ export async function getToken(): Promise<string | null> {
   return s?.token ?? null;
 }
 
-type Opts = { method?: string; body?: any; auth?: boolean };
+type Opts = { method?: string; body?: any; auth?: boolean; query?: Record<string, any> };
 
 export async function api(path: string, opts: Opts = {}) {
-  const { method = "GET", body, auth = true } = opts;
+  const { method = "GET", body, auth = true, query } = opts;
   const token = auth ? await getToken() : null;
-  const res = await fetch(`${BASE}/api${path}`, {
+  let url = `${BASE}/api${path}`;
+  if (query) {
+    const qs = Object.entries(query)
+      .filter(([, v]) => v !== undefined && v !== null && v !== "")
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join("&");
+    if (qs) url += `?${qs}`;
+  }
+  const res = await fetch(url, {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -55,8 +60,102 @@ export async function api(path: string, opts: Opts = {}) {
   return data;
 }
 
-export const roleHome = (role?: Role): any => {
-  if (role === "driver") return "/(driver)";
-  if (role === "staff") return "/(admin)";
-  return "/(customer)";
-};
+export const roleHome = (role?: Role): any =>
+  role === "driver" ? "/(driver)" : role === "staff" ? "/(admin)" : "/(customer)";
+
+export const fileUrl = (fileId: string, token: string) =>
+  `${BASE}/api/files/${fileId}?token=${encodeURIComponent(token)}`;
+
+/* ------------------------------- public ------------------------------- */
+export const getConfig = () => api("/config", { auth: false });
+export const getQuote = (category: string, packageId: string, fields: any) =>
+  api("/quote", { method: "POST", auth: false, body: { category, packageId, fields } });
+export const checkAvailability = (params: { category: string; resource: string; date: string; slot: string }) =>
+  api("/availability/check", { auth: false, query: params });
+export const requestQuote = (payload: any) => api("/quote-request", { method: "POST", auth: false, body: payload });
+
+/* -------------------------------- auth -------------------------------- */
+export const staffLoginApi = (email: string, password: string) =>
+  api("/auth/staff/login", { method: "POST", auth: false, body: { email, password } });
+export const driverLoginApi = (email: string, password: string) =>
+  api("/drivers/login", { method: "POST", auth: false, body: { email, password } });
+export const driverRegisterApi = (payload: any) =>
+  api("/drivers/register", { method: "POST", auth: false, body: payload });
+export const customerLoginApi = (email: string, password: string) =>
+  api("/customers/login", { method: "POST", auth: false, body: { email, password } });
+export const customerRegisterApi = (payload: any) =>
+  api("/customers/register", { method: "POST", auth: false, body: payload });
+
+/* ------------------------------ customer ------------------------------ */
+export const customerMe = () => api("/customers/me");
+export const myOrders = () => api("/customers/my-orders");
+export const createBooking = (payload: any) => api("/bookings", { method: "POST", auth: false, body: payload });
+export const getBooking = (id: string) => api(`/bookings/${id}`, { auth: false });
+export const postJob = (payload: any) =>
+  api("/jobs", { method: "POST", auth: false, body: { ...payload, originUrl: SITE_ORIGIN } });
+export const uploadJobPhotoBase64 = (dataUrl: string, filename = "photo.jpg") =>
+  api("/uploads/job-photo-base64", { method: "POST", auth: false, body: { dataUrl, filename } });
+export const manageJob = (jobId: string, token: string) =>
+  api(`/jobs/${jobId}/manage`, { auth: false, query: { token } });
+export const acceptBid = (jobId: string, token: string, bidId: string) =>
+  api(`/jobs/${jobId}/accept-bid`, { method: "POST", auth: false, body: { token, bidId, origin_url: SITE_ORIGIN } });
+export const confirmJobComplete = (jobId: string, token: string) =>
+  api(`/jobs/${jobId}/confirm-complete`, { method: "POST", auth: false, query: { token } });
+export const reviewJob = (jobId: string, token: string, rating: number, review: string) =>
+  api(`/jobs/${jobId}/review`, { method: "POST", auth: false, body: { token, rating, review } });
+export const cancelJob = (jobId: string, token: string) =>
+  api(`/jobs/${jobId}/cancel`, { method: "POST", auth: false, query: { token } });
+export const raiseDispute = (jobId: string, token: string, reason: string) =>
+  api(`/jobs/${jobId}/dispute`, { method: "POST", auth: false, body: { token, reason } });
+
+/* ------------------------------ payments ------------------------------ */
+export const createCheckout = (bookingId: string, amount: number | null = null, paymentType = "full") =>
+  api("/payments/checkout/session", {
+    method: "POST",
+    auth: false,
+    body: { bookingId, origin_url: SITE_ORIGIN, amount, paymentType },
+  });
+export const checkoutStatus = (sessionId: string) => api(`/payments/checkout/status/${sessionId}`, { auth: false });
+
+/* ------------------------------- driver ------------------------------- */
+export const driverMe = () => api("/drivers/me");
+export const availableJobs = () => api("/jobs/available");
+export const submitBid = (jobId: string, payload: { amount: number; message?: string; etaText?: string }) =>
+  api(`/jobs/${jobId}/bids`, { method: "POST", body: payload });
+export const withdrawBid = (jobId: string) => api(`/jobs/${jobId}/bids/me`, { method: "DELETE" });
+export const myBids = () => api("/drivers/my-bids");
+export const driverMyJobs = () => api("/drivers/my-jobs");
+export const driverUpdateJobStatus = (jobId: string, status: string) =>
+  api(`/jobs/${jobId}/driver-status`, { method: "PATCH", body: { status } });
+export const driverDispute = (jobId: string, reason: string) =>
+  api(`/jobs/${jobId}/driver-dispute`, { method: "POST", body: { reason } });
+export const uploadDriverDocBase64 = (docType: string, dataUrl: string, filename = "doc.jpg") =>
+  api("/uploads/driver-doc-base64", { method: "POST", body: { docType, dataUrl, filename } });
+export const connectStatus = () => api("/drivers/connect/status");
+export const connectOnboard = () => api("/drivers/connect/onboard", { method: "POST", body: { origin_url: SITE_ORIGIN } });
+export const connectLoginLink = () => api("/drivers/connect/login-link", { method: "POST" });
+
+/* -------------------------------- admin ------------------------------- */
+export const adminReporting = () => api("/admin/reporting");
+export const adminListDrivers = () => api("/admin/drivers");
+export const adminDriverDetail = (id: string) => api(`/admin/drivers/${id}`);
+export const adminSetDriverStatus = (id: string, status: string, note = "") =>
+  api(`/admin/drivers/${id}/status`, { method: "PATCH", body: { status, note } });
+export const adminSetFeatured = (id: string, featured: boolean) =>
+  api(`/admin/drivers/${id}/featured`, { method: "PATCH", body: { featured } });
+export const adminListJobs = () => api("/admin/jobs");
+export const adminJobBids = (jobId: string) => api(`/admin/jobs/${jobId}/bids`);
+export const adminAssignJob = (jobId: string, driverId: string) =>
+  api(`/admin/jobs/${jobId}/assign`, { method: "POST", body: { driverId } });
+export const adminCompleteJob = (jobId: string) => api(`/admin/jobs/${jobId}/complete`, { method: "POST" });
+export const adminDeleteJob = (jobId: string) => api(`/admin/jobs/${jobId}`, { method: "DELETE" });
+export const adminPayouts = () => api("/admin/payouts");
+export const adminMarkPayout = (jobId: string) => api(`/admin/jobs/${jobId}/payout`, { method: "PATCH" });
+export const adminRefunds = () => api("/admin/refunds");
+export const adminMarkRefund = (jobId: string) => api(`/admin/jobs/${jobId}/refund`, { method: "PATCH" });
+export const adminDisputes = () => api("/admin/disputes");
+export const adminResolveDispute = (jobId: string, resolution: string) =>
+  api(`/admin/jobs/${jobId}/dispute`, { method: "PATCH", body: { resolution } });
+export const adminListBookings = () => api("/bookings");
+export const adminUpdateBookingStatus = (id: string, status: string) =>
+  api(`/bookings/${id}/status`, { method: "PATCH", body: { status } });

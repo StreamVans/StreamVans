@@ -1,19 +1,30 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, clearSession, loadSession, saveSession, Session, User } from "@/src/api/client";
+import {
+  clearSession,
+  customerLoginApi,
+  customerRegisterApi,
+  driverLoginApi,
+  driverMe,
+  driverRegisterApi,
+  loadSession,
+  Role,
+  saveSession,
+  Session,
+  staffLoginApi,
+} from "@/src/api/client";
 
 type AuthValue = {
   session: Session | null;
-  user: User | null;
+  role: Role | null;
+  profile: any | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<Session>;
-  signUp: (data: {
-    name: string;
-    email: string;
-    password: string;
-    role: "customer" | "driver";
-    phone?: string;
-    address?: string;
-  }) => Promise<Session>;
+  customerLogin: (email: string, password: string) => Promise<void>;
+  customerRegister: (data: any) => Promise<void>;
+  driverLogin: (email: string, password: string) => Promise<void>;
+  driverRegister: (data: any) => Promise<void>;
+  staffLogin: (email: string, password: string) => Promise<void>;
+  setProfile: (p: any) => void;
+  refreshDriver: () => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -31,21 +42,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const data = await api("/auth/login", { method: "POST", auth: false, body: { email, password } });
-    const next: Session = { token: data.access_token, user: data.user };
+  const persist = useCallback(async (next: Session) => {
     await saveSession(next);
     setSession(next);
-    return next;
   }, []);
 
-  const signUp = useCallback<AuthValue["signUp"]>(async (payload) => {
-    const data = await api("/auth/register", { method: "POST", auth: false, body: payload });
-    const next: Session = { token: data.access_token, user: data.user };
-    await saveSession(next);
-    setSession(next);
-    return next;
+  const customerLogin = useCallback(async (email: string, password: string) => {
+    const d = await customerLoginApi(email, password);
+    await persist({ role: "customer", token: d.token, profile: d.customer });
+  }, [persist]);
+
+  const customerRegister = useCallback(async (data: any) => {
+    const d = await customerRegisterApi(data);
+    await persist({ role: "customer", token: d.token, profile: d.customer });
+  }, [persist]);
+
+  const driverLogin = useCallback(async (email: string, password: string) => {
+    const d = await driverLoginApi(email, password);
+    await persist({ role: "driver", token: d.token, profile: d.driver });
+  }, [persist]);
+
+  const driverRegister = useCallback(async (data: any) => {
+    const d = await driverRegisterApi(data);
+    await persist({ role: "driver", token: d.token, profile: d.driver });
+  }, [persist]);
+
+  const staffLogin = useCallback(async (email: string, password: string) => {
+    const d = await staffLoginApi(email, password);
+    await persist({ role: "staff", token: d.token, profile: { email: d.email, name: "Staff" } });
+  }, [persist]);
+
+  const setProfile = useCallback((p: any) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, profile: p };
+      saveSession(next);
+      return next;
+    });
   }, []);
+
+  const refreshDriver = useCallback(async () => {
+    try {
+      const p = await driverMe();
+      setProfile(p);
+    } catch {
+      /* ignore */
+    }
+  }, [setProfile]);
 
   const signOut = useCallback(async () => {
     await clearSession();
@@ -54,7 +97,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ session, user: session?.user ?? null, loading, signIn, signUp, signOut }}
+      value={{
+        session,
+        role: session?.role ?? null,
+        profile: session?.profile ?? null,
+        loading,
+        customerLogin,
+        customerRegister,
+        driverLogin,
+        driverRegister,
+        staffLogin,
+        setProfile,
+        refreshDriver,
+        signOut,
+      }}
     >
       {children}
     </AuthContext.Provider>
