@@ -13,7 +13,8 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Take photos of items and proof of delivery",
         "NSPhotoLibraryUsageDescription": "Attach item and document photos to bookings"
-      }
+      },
+      "bundleIdentifier": "com.emergent.streamvansplatform.yp0zdh"
     },
     "android": {
       "adaptiveIcon": {
@@ -21,7 +22,11 @@
         "backgroundColor": "#0A2540"
       },
       "edgeToEdgeEnabled": true,
-      "permissions": ["CAMERA", "READ_MEDIA_IMAGES"]
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES"
+      ],
+      "package": "com.emergent.streamvansplatform.yp0zdh"
     },
     "web": {
       "bundler": "metro",
