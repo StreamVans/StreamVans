@@ -59,6 +59,10 @@ JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret")
 JWT_ALGO = "HS256"
 STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
 STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD", "StreamVans2026!")
+# Dedicated Apple App Review login — one credential pair valid in all 3 portals
+# (Customer, Driver and Staff/Admin). Seeded on startup, see seed_review_account().
+REVIEW_EMAIL = "review@streamvans.com"
+REVIEW_PASSWORD = "Review123!"
 STRIPE_API_KEY = os.environ.get("STRIPE_SECRET_KEY") or os.environ.get("STRIPE_API_KEY", "sk_test_emergent")
 DEPOSIT_RATE = 0.30  # minimum online deposit = 30% of the booking total
 COMMISSION_RATE = 0.05  # StreamVans marketplace commission (5%) retained from escrow
@@ -476,7 +480,9 @@ async def config():
 
 @api_router.post("/auth/staff/login")
 async def staff_login(data: LoginInput):
-    if data.email == STAFF_EMAIL and data.password == STAFF_PASSWORD:
+    ok = (data.email == STAFF_EMAIL and data.password == STAFF_PASSWORD) or (
+        data.email == REVIEW_EMAIL and data.password == REVIEW_PASSWORD)
+    if ok:
         return {"token": create_token(data.email), "email": data.email}
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
@@ -2235,6 +2241,135 @@ async def seed():
         logger.warning(f"Seed skipped: {e}")
 
 
+async def seed_review_account():
+    """Idempotent Apple App Review account (review@streamvans.com / Review123!).
+
+    One login works across all three portals — Customer, Driver (pre-verified,
+    can bid) and Staff/Admin — and is pre-loaded with sample data so the
+    reviewer never sees empty screens.
+    """
+    try:
+        if await db.customers.find_one({"email": REVIEW_EMAIL}):
+            return
+        logger.info("Seeding Apple App Review account...")
+        now = now_iso()
+        pwd = hash_password(REVIEW_PASSWORD)
+        await db.customers.insert_one({
+            "id": "CUS-REVIEW001", "name": "Apple Review", "email": REVIEW_EMAIL,
+            "phone": "07700900100", "address": "1 Review Street, Dundee DD1 1AA",
+            "password_hash": pwd, "createdAt": now,
+        })
+        await db.drivers.update_one(
+            {"email": REVIEW_EMAIL},
+            {"$setOnInsert": {
+                "id": "DRV-REVIEW001", "name": "Apple Review", "email": REVIEW_EMAIL,
+                "phone": "07700900100", "password_hash": pwd,
+                "vehicleType": "Luton Van", "vehicleReg": "RV26 IEW", "vehicleMakeModel": "Ford Transit Luton",
+                "businessName": "Review Removals", "coverageArea": "Dundee, Edinburgh, Glasgow",
+                "yearsExperience": "5", "servicesOffered": "Removals, Logistics",
+                "about": "Dedicated App Store review account (driver side).",
+                "status": "verified", "documents": [], "rating": 4.9, "reviewCount": 6,
+                "completedJobs": 7, "totalEarnings": 1240.0, "featured": False, "createdAt": now,
+            }},
+            upsert=True,
+        )
+
+        # -- Confirmed website-style booking (populates customer "My Bookings") --
+        pkg = find_package("Removals", "rem-2man")
+        q = compute_quote(pkg, {"hours": 3})
+        await db.bookings.insert_one({
+            "id": "SV-REVIEW-0001", "createdAt": now, "customerName": "Apple Review",
+            "email": REVIEW_EMAIL, "phone": "07700900100", "createdBy": "customer",
+            "category": "Removals", "packageId": "rem-2man", "package": pkg["name"],
+            "resource": pkg["resource"],
+            "date": (datetime.now(timezone.utc) + timedelta(days=7)).date().isoformat(),
+            "slot": TIME_SLOTS[0], "pickup": "1 Review Street, Dundee DD1 1AA",
+            "dropoff": "22 Castle Terrace, Edinburgh EH1 2EL", "notes": "Sample booking for app review",
+            "breakdown": q["breakdown"], "subtotal": q["subtotal"], "vat": q["vat"], "total": q["total"],
+            "paymentChoice": "Pay on the day", "paymentStatus": "unpaid", "status": "Confirmed",
+        })
+
+        in_4_days = (datetime.now(timezone.utc) + timedelta(days=4)).date().isoformat()
+        tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
+        last_week = (datetime.now(timezone.utc) - timedelta(days=7)).date().isoformat()
+        base = {"photos": [], "siteOrigin": PUBLIC_BASE_URL, "customerName": "Apple Review",
+                "customerEmail": REVIEW_EMAIL, "customerPhone": "07700900100", "createdAt": now}
+
+        # -- 1) Open marketplace job posted by the review customer, with a live bid to accept --
+        job_open = {
+            **base, "id": "JOB-REVIEW001", "jobType": "House Removal", "pickupArea": "DD1",
+            "deliveryArea": "EH1", "pickupFull": "1 Review Street, Dundee DD1 1AA",
+            "deliveryFull": "22 Castle Terrace, Edinburgh EH1 2EL", "date": in_4_days,
+            "timePreference": "Morning", "itemDescription": "1-bed flat: bed, sofa, 10 boxes",
+            "accessNotes": "Ground floor both ends", "budget": "\u00a3230", "status": "open",
+            "customerToken": "reviewtoken0001", "bidCount": 0, "paymentStatus": "unpaid",
+            "assignedDriverId": None, "acceptedBidId": None,
+        }
+        mike = await db.drivers.find_one({"email": "driver@streamvans.com"})
+        if mike:
+            await db.bids.insert_one({
+                "id": "BID-REVIEW001", "jobId": "JOB-REVIEW001", "driverId": mike["id"],
+                "driverName": mike.get("name"), "amount": 220.0,
+                "message": "Happy to help \u2014 tail-lift Luton, blankets and straps included.",
+                "etaText": "Arrive 9am", "status": "submitted", "createdAt": now,
+            })
+            job_open["bidCount"] = 1
+
+        # -- 2) Paid escrow job assigned to the review driver (live status flow: en_route -> delivered) --
+        job_active = {
+            **base, "id": "JOB-REVIEW002", "jobType": "Single Item Delivery", "pickupArea": "DD2",
+            "deliveryArea": "DD1", "pickupFull": "Unit 4, Kings Cross Rd, Dundee DD2 3PT",
+            "deliveryFull": "1 Review Street, Dundee DD1 1AA", "date": tomorrow,
+            "timePreference": "Afternoon", "itemDescription": "3-seater sofa",
+            "accessNotes": "", "budget": "\u00a3150", "status": "accepted",
+            "customerToken": "reviewtoken0002", "bidCount": 1, "paymentStatus": "paid",
+            "escrowStatus": "held", "payoutStatus": "held", "assignedDriverId": "DRV-REVIEW001",
+            "acceptedBidId": "BID-REVIEW002", "acceptedAmount": 150.0,
+            "commission": round(150.0 * COMMISSION_RATE, 2),
+            "driverEarnings": round(150.0 * (1 - COMMISSION_RATE), 2), "paidAt": now,
+        }
+        await db.bids.insert_one({
+            "id": "BID-REVIEW002", "jobId": "JOB-REVIEW002", "driverId": "DRV-REVIEW001",
+            "driverName": "Apple Review", "amount": 150.0, "message": "Can collect tomorrow afternoon.",
+            "etaText": "2pm pickup", "status": "accepted", "createdAt": now,
+        })
+
+        # -- 3) Completed job in the review driver's history --
+        job_done = {
+            **base, "id": "JOB-REVIEW003", "jobType": "Furniture Delivery", "pickupArea": "PH1",
+            "deliveryArea": "DD1", "pickupFull": "5 Mill Street, Perth PH1 5HZ",
+            "deliveryFull": "1 Review Street, Dundee DD1 1AA", "date": last_week,
+            "timePreference": "Morning", "itemDescription": "Dining table + 4 chairs",
+            "accessNotes": "", "budget": "\u00a390", "status": "completed",
+            "customerToken": "reviewtoken0003", "bidCount": 1, "paymentStatus": "paid",
+            "escrowStatus": "held", "payoutStatus": "due", "assignedDriverId": "DRV-REVIEW001",
+            "acceptedBidId": "BID-REVIEW003", "acceptedAmount": 90.0,
+            "commission": round(90.0 * COMMISSION_RATE, 2),
+            "driverEarnings": round(90.0 * (1 - COMMISSION_RATE), 2),
+            "paidAt": now, "completedAt": now,
+        }
+        await db.bids.insert_one({
+            "id": "BID-REVIEW003", "jobId": "JOB-REVIEW003", "driverId": "DRV-REVIEW001",
+            "driverName": "Apple Review", "amount": 90.0, "message": "Done many Perth-Dundee runs.",
+            "etaText": "Morning slot", "status": "accepted", "createdAt": now,
+        })
+        await db.jobs.insert_many([job_open, job_active, job_done])
+
+        # -- 4) Review driver has a pending bid on an open demo job (populates "My Bids") --
+        demo = await db.jobs.find_one({"id": "JOB-DEMO0001", "status": "open"})
+        if demo and not await db.bids.find_one({"jobId": "JOB-DEMO0001", "driverId": "DRV-REVIEW001"}):
+            await db.bids.insert_one({
+                "id": "BID-REVIEW004", "jobId": "JOB-DEMO0001", "driverId": "DRV-REVIEW001",
+                "driverName": "Apple Review", "amount": 240.0,
+                "message": "Luton with tail lift, 2-man crew available.",
+                "etaText": "Flexible on time", "status": "submitted", "createdAt": now,
+            })
+            await db.jobs.update_one({"id": "JOB-DEMO0001"}, {"$inc": {"bidCount": 1}})
+        logger.info("App Review account seeded.")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Review-account seed skipped: {e}")
+
+
 @app.on_event("startup")
 async def on_startup():
     try:
@@ -2250,6 +2385,7 @@ async def on_startup():
         await db.files.create_index("id")
         await db.jobs.create_index("status")
         await seed()
+        await seed_review_account()
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Index creation skipped: {e}")
 
