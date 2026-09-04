@@ -111,3 +111,10 @@ Insurance: GIT £10,000, Cargo £15,000/load, Public Liability £5m.
 1. Integrate real Stripe Connect (needs keys) for deposits, commission and payouts.
 2. Wire Google Calendar API for confirmed bookings.
 3. Add Twilio/SendGrid for real WhatsApp/SMS/email into the admin inbox.
+
+## Update — June 2026 (deploy-ready session)
+- Apple App Review account: review@streamvans.com / Review123! works in ALL 3 portals (customer+driver seeded idempotently on startup via seed_review_account(); staff login also accepts it). Sample data: SV-REVIEW-0001 booking, JOB-REVIEW001 (open + £220 bid from Mike), JOB-REVIEW002 (paid/accepted, assigned to review driver), JOB-REVIEW003 (completed), BID-REVIEW004 (pending bid on JOB-DEMO0001). Docs: /app/APP_REVIEW.md.
+- Deployment hardening (health check now PASS, warnings only): MONGO_URL/DB_NAME/JWT_SECRET are env-required (fail fast, no fallbacks; server.py + auth.py); STAFF creds have no hardcoded fallback (empty-safe guard in staff login); admin/demo passwords removed from client quick-fill buttons (now fill review account).
+- Deploy & website sync guide: /app/DEPLOY_AND_SYNC.md (Publish → set website REACT_APP_BACKEND_URL to prod URL → run MIGRATION.md script → checklist incl. GCal redirect URI + Stripe live key swap).
+- Known platform blocker: previous deploy failed at v3.InitialDeploy.MongoUserSetup (SCRAM-SHA-1) — platform-side; contact support@emergent.sh if it recurs.
+- Store-readiness gap flagged by health check: no in-app account deletion (Apple 5.1.1(v)) — suggested as next feature.

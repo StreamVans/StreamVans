@@ -62,8 +62,8 @@ export default function CustomerAuth() {
         </Card>
 
         {mode === "login" && (
-          <Text style={styles.demo} onPress={() => setF({ ...f, email: "customer@streamvans.com", password: "Customer123!" })}>
-            Use demo customer account
+          <Text style={styles.demo} onPress={() => setF({ ...f, email: "review@streamvans.com", password: "Review123!" })}>
+            Use review account
           </Text>
         )}
       </KeyboardAwareScrollView>

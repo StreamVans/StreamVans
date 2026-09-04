@@ -9,7 +9,7 @@ from datetime import datetime, timezone, timedelta
 import bcrypt
 import jwt
 
-JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret")
+JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALGO = "HS256"
 DRIVER_TOKEN_HOURS = 24 * 7  # drivers stay signed in for a week
 

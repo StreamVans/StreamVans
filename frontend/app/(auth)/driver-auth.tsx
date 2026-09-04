@@ -73,10 +73,10 @@ export default function DriverAuth() {
           )}
           <Button title={mode === "login" ? "Sign in" : "Create driver account"} variant="driver" onPress={submit} loading={loading} icon="arrow-forward" testID="drv-submit" />
         </Card>
-        {mode === "register" && <Text style={styles.note}>New drivers start as "pending". Staff verify your documents before you can bid.</Text>}
+        {mode === "register" && <Text style={styles.note}>New drivers start as &ldquo;pending&rdquo;. Staff verify your documents before you can bid.</Text>}
         {mode === "login" && (
-          <Text style={styles.demo} onPress={() => setF({ ...f, email: "driver@streamvans.com", password: "Driver123!" })}>
-            Use demo driver account
+          <Text style={styles.demo} onPress={() => setF({ ...f, email: "review@streamvans.com", password: "Review123!" })}>
+            Use review account
           </Text>
         )}
       </KeyboardAwareScrollView>

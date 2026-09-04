@@ -43,22 +43,19 @@ from storage import put_object, get_object, init_storage, content_type_for, ALLO
 
 logger = logging.getLogger(__name__)
 
-# Defensive env reads: never crash at import-time if a var is momentarily
-# missing during container/orchestrator startup (prevents restart loops).
-mongo_url = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
-db_name = os.environ.get("DB_NAME", "streamvans")
-if not os.environ.get("MONGO_URL"):
-    logger.warning("MONGO_URL not set; falling back to localhost.")
-if not os.environ.get("DB_NAME"):
-    logger.warning("DB_NAME not set; falling back to 'streamvans'.")
+# Required environment configuration — fail fast if missing so a deployed
+# instance can never silently boot against the wrong database or with
+# insecure default secrets.
+mongo_url = os.environ["MONGO_URL"]
+db_name = os.environ["DB_NAME"]
 
 client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000)
 db = client[db_name]
 
-JWT_SECRET = os.environ.get("JWT_SECRET", "dev-secret")
+JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALGO = "HS256"
-STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "staff@streamvans.com")
-STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD", "StreamVans2026!")
+STAFF_EMAIL = os.environ.get("STAFF_EMAIL", "")
+STAFF_PASSWORD = os.environ.get("STAFF_PASSWORD", "")
 # Dedicated Apple App Review login — one credential pair valid in all 3 portals
 # (Customer, Driver and Staff/Admin). Seeded on startup, see seed_review_account().
 REVIEW_EMAIL = "review@streamvans.com"
@@ -480,7 +477,8 @@ async def config():
 
 @api_router.post("/auth/staff/login")
 async def staff_login(data: LoginInput):
-    ok = (data.email == STAFF_EMAIL and data.password == STAFF_PASSWORD) or (
+    ok = (bool(STAFF_EMAIL) and bool(STAFF_PASSWORD)
+          and data.email == STAFF_EMAIL and data.password == STAFF_PASSWORD) or (
         data.email == REVIEW_EMAIL and data.password == REVIEW_PASSWORD)
     if ok:
         return {"token": create_token(data.email), "email": data.email}

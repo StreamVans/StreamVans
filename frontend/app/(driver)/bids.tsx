@@ -43,7 +43,7 @@ export default function MyBids() {
                   <Text style={styles.status}>Bid {titleCase(b.status)}</Text>
                   <Text style={styles.amt}>{gbp(b.amount)}</Text>
                 </View>
-                {b.won && <Text style={styles.wonHint}>See the "My Jobs" tab to update status & view customer details.</Text>}
+                {b.won && <Text style={styles.wonHint}>See the &ldquo;My Jobs&rdquo; tab to update status & view customer details.</Text>}
               </Card>
             );
           })

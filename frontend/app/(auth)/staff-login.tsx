@@ -36,8 +36,8 @@ export default function StaffLogin() {
           <Field label="Password"><Input value={password} onChangeText={setPassword} placeholder="••••••••" secureTextEntry leftIcon="lock-closed" testID="staff-password" /></Field>
           <Button title="Sign in" variant="secondary" onPress={submit} loading={loading} icon="arrow-forward" testID="staff-submit" />
         </Card>
-        <Text style={styles.demo} onPress={() => { setEmail("admin@streamvans.com"); setPassword("StreamVans2026!"); }}>
-          Use demo staff account
+        <Text style={styles.demo} onPress={() => { setEmail("review@streamvans.com"); setPassword("Review123!"); }}>
+          Use review account
         </Text>
       </KeyboardAwareScrollView>
     </View>

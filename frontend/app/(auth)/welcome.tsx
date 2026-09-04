@@ -28,7 +28,7 @@ export default function Welcome() {
       </ImageBackground>
 
       <View style={styles.body}>
-        <Text style={styles.choose}>Choose how you'd like to continue</Text>
+        <Text style={styles.choose}>Choose how you&rsquo;d like to continue</Text>
         {ROLES.map((r) => (
           <Pressable
             key={r.key}
