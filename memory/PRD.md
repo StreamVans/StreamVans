@@ -143,3 +143,6 @@ User uploaded full spec docx (match streamvans.com look/feel + missing MVP featu
 - Backend: GET/POST/DELETE /api/customers/addresses (max 10, stored on customer doc as savedAddresses[]); review account seeded with Home + Office (also patched into dev DB).
 - Frontend: src/components/SavedAddresses.tsx — AddressPicker chips (quick-fill) under pickup/drop-off in Post-a-Job (marketplace.tsx) and Book flow (book.tsx); SavedAddressesCard manager on customer Account tab. Verified via curl + screenshot (chips fill fields).
 - STILL PENDING FROM USER: google-services.json for Android push; deployment via Publish button.
+
+## Update — June 2026 (Firebase wired)
+- User provided google-services.json (Firebase project streamvans-1, package com.emergent.streamvansplatform.yp0zdh — verified match). Saved to /app/frontend/google-services.json and wired via expo.android.googleServicesFile in app.json. Android push is now fully configured; delivery works on real builds after deploy (EMERGENT_PUSH_KEY injected by deployer). At build generation user will also be prompted for a Google service account JSON + APNs .p8 key (guides shown in build UI).

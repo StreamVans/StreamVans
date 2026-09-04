@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "679321783751",
+    "project_id": "streamvans-1",
+    "storage_bucket": "streamvans-1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:679321783751:android:49f6c76e07cd607cb2dde2",
+        "android_client_info": {
+          "package_name": "com.emergent.streamvansplatform.yp0zdh"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCm8GV0Rx4bOS6EBBIibPEpbDSi80ChBTE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
