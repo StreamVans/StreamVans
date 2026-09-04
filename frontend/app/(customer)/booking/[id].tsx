@@ -3,9 +3,9 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
-import { Badge, Button, Card, Loader, SectionTitle } from "@/src/components/ui";
+import { Badge, Button, Card, Loader, SectionTitle, Segmented, Stepper } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
-import { createCheckout, getBooking } from "@/src/api/client";
+import { createCheckout, getBooking, repeatBooking } from "@/src/api/client";
 import { payWithStripe } from "@/src/utils/pay";
 import { bookingStatusMeta, gbp, paymentMeta } from "@/src/utils/format";
 import { colors, fonts, spacing } from "@/src/theme/theme";
@@ -15,6 +15,9 @@ export default function CustomerBooking() {
   const toast = useToast();
   const [b, setB] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [freq, setFreq] = useState<"weekly" | "biweekly" | "monthly">("weekly");
+  const [times, setTimes] = useState(4);
+  const [repeating, setRepeating] = useState(false);
 
   const load = useCallback(() => {
     if (!id) return;
@@ -39,6 +42,23 @@ export default function CustomerBooking() {
   };
 
   if (!b) return <View style={{ flex: 1, backgroundColor: colors.bg }}><ScreenHeader title="Booking" back /><Loader /></View>;
+
+  const doRepeat = async () => {
+    setRepeating(true);
+    try {
+      const res = await repeatBooking(id!, freq, times);
+      const made = res.created?.length || 0;
+      const skipped = res.skipped?.length || 0;
+      toast.show(
+        made
+          ? `${made} repeat booking${made === 1 ? "" : "s"} created${skipped ? ` (${skipped} date${skipped === 1 ? "" : "s"} unavailable)` : ""}`
+          : "No repeats created — those dates are fully booked",
+        made ? "success" : "error",
+      );
+    } catch (e: any) {
+      toast.show(e.message || "Could not create repeats", "error");
+    } finally { setRepeating(false); }
+  };
 
   const sm = bookingStatusMeta(b.status);
   const pm = paymentMeta(b.paymentStatus);
@@ -94,6 +114,30 @@ export default function CustomerBooking() {
             </View>
           </Card>
         )}
+
+        <SectionTitle title="Repeat this booking" />
+        <Card>
+          {b.recurrence ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.md }}>
+              <Ionicons name="repeat" size={16} color={colors.brand} />
+              <Text style={styles.seriesNote}>Part of a {b.recurrence.frequency} series (repeat #{b.recurrence.index})</Text>
+            </View>
+          ) : (
+            <Text style={styles.repeatSub}>Same package, addresses and time slot — just pick how often. Ideal for regular business runs.</Text>
+          )}
+          <Segmented
+            options={[{ key: "weekly", label: "Weekly" }, { key: "biweekly", label: "Every 2 wks" }, { key: "monthly", label: "Monthly" }]}
+            value={freq}
+            onChange={setFreq}
+            testID="repeat-freq"
+          />
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.md }}>
+            <Text style={styles.repeatLabel}>Number of repeats</Text>
+            <Stepper value={times} onChange={setTimes} min={1} max={12} testID="repeat-count" />
+          </View>
+          <Button title={`Create ${times} repeat booking${times === 1 ? "" : "s"}`} icon="repeat" variant="success" onPress={doRepeat} loading={repeating} style={{ marginTop: spacing.md }} testID="create-repeats" />
+          <Text style={styles.repeatNote}>Each repeat is its own booking — unavailable dates are skipped automatically{b.paymentChoice === "Pay online" ? ", and each can be paid from its booking page" : ""}.</Text>
+        </Card>
       </ScrollView>
     </View>
   );
@@ -119,4 +163,8 @@ const styles = StyleSheet.create({
   brkLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, flex: 1 },
   brkVal: { fontFamily: fonts.medium, fontSize: 13, color: colors.text },
   total: { fontFamily: fonts.display, fontSize: 17, color: colors.text },
+  repeatSub: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginBottom: spacing.md, lineHeight: 17 },
+  seriesNote: { fontFamily: fonts.medium, fontSize: 12, color: colors.brand },
+  repeatLabel: { fontFamily: fonts.medium, fontSize: 13, color: colors.text },
+  repeatNote: { fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted, marginTop: spacing.sm, lineHeight: 15 },
 });

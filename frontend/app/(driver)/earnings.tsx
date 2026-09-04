@@ -7,17 +7,28 @@ import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, KPICard, SectionTitle } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
 import { useAuth } from "@/src/context/AuthContext";
-import { connectLoginLink, connectOnboard, connectStatus } from "@/src/api/client";
+import { connectLoginLink, connectOnboard, connectStatus, driverStats } from "@/src/api/client";
 import { gbp } from "@/src/utils/format";
-import { colors, fonts, spacing } from "@/src/theme/theme";
+import { colors, fonts, radius, spacing } from "@/src/theme/theme";
+
+function fmtResponse(mins: number | null) {
+  if (mins == null) return "—";
+  if (mins < 60) return `${mins}m`;
+  if (mins < 60 * 24) return `${Math.round(mins / 60)}h`;
+  return `${Math.round(mins / (60 * 24))}d`;
+}
 
 export default function DriverEarnings() {
   const toast = useToast();
   const { profile } = useAuth();
   const [connect, setConnect] = useState<any>(null);
+  const [stats, setStats] = useState<any>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => { connectStatus().then(setConnect).catch(() => setConnect(null)); }, []);
+  const load = useCallback(() => {
+    connectStatus().then(setConnect).catch(() => setConnect(null));
+    driverStats().then(setStats).catch(() => setStats(null));
+  }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const onboard = async () => {
@@ -47,6 +58,43 @@ export default function DriverEarnings() {
           <View style={{ flex: 1 }}><KPICard label="Jobs done" value={profile?.completedJobs ?? 0} icon="checkmark-done" color={colors.accent} bg={colors.accentTint} /></View>
         </View>
 
+        <SectionTitle title="Performance" />
+        <View style={{ flexDirection: "row", gap: spacing.md }}>
+          <View style={{ flex: 1 }}><KPICard label="Bid win rate" value={stats ? `${stats.winRate}%` : "—"} hint={stats ? `${stats.wonBids}/${stats.totalBids} bids won` : undefined} icon="trophy" color={colors.brand} bg={colors.brandTint} /></View>
+          <View style={{ flex: 1 }}><KPICard label="Avg response" value={stats ? fmtResponse(stats.avgResponseMinutes) : "—"} hint="job posted → your bid" icon="flash" color={colors.accent} bg={colors.accentTint} /></View>
+        </View>
+
+        <SectionTitle title="Rating trend" />
+        <Card>
+          {stats?.ratingTrend?.length ? (
+            <>
+              <View style={styles.trendRow} testID="rating-trend">
+                {stats.ratingTrend.map((r: any, i: number) => (
+                  <View key={i} style={styles.trendItem}>
+                    <Text style={styles.trendVal}>{r.rating}★</Text>
+                    <View style={[styles.trendBar, { height: 8 + (r.rating / 5) * 44, backgroundColor: r.rating >= 4 ? colors.success : r.rating >= 3 ? colors.warning : colors.error }]} />
+                    <Text style={styles.trendDate}>{(r.date || "").slice(5)}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={styles.trendMeta}>Overall {stats.rating}★ from {stats.reviewCount} reviews</Text>
+            </>
+          ) : (
+            <Text style={styles.emptyStats}>No ratings yet — complete jobs and customer ratings will chart here.</Text>
+          )}
+        </Card>
+
+        <SectionTitle title="Monthly history" />
+        <Card>
+          {stats?.monthly?.length ? stats.monthly.map((m: any) => (
+            <View key={m.month} style={styles.monthRow}>
+              <Text style={styles.monthLabel}>{m.month}</Text>
+              <Text style={styles.monthJobs}>{m.completed} job{m.completed === 1 ? "" : "s"}</Text>
+              <Text style={styles.monthEarn}>{gbp(m.earnings)}</Text>
+            </View>
+          )) : <Text style={styles.emptyStats}>Completed jobs will appear here month by month.</Text>}
+        </Card>
+
         <SectionTitle title="Payouts (Stripe Connect)" />
         <Card>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.md }}>
@@ -72,4 +120,15 @@ const styles = StyleSheet.create({
   cTitle: { fontFamily: fonts.heading, fontSize: 15, color: colors.text },
   cSub: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: 2, lineHeight: 17 },
   note: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: spacing.md, lineHeight: 17 },
+  trendRow: { flexDirection: "row", alignItems: "flex-end", gap: 6, justifyContent: "space-between" },
+  trendItem: { flex: 1, alignItems: "center", gap: 3 },
+  trendVal: { fontFamily: fonts.semibold, fontSize: 10, color: colors.textSecondary },
+  trendBar: { width: "70%", maxWidth: 26, borderRadius: radius.sm },
+  trendDate: { fontFamily: fonts.regular, fontSize: 9, color: colors.textMuted },
+  trendMeta: { fontFamily: fonts.medium, fontSize: 12, color: colors.textSecondary, marginTop: spacing.md, textAlign: "center" },
+  emptyStats: { fontFamily: fonts.regular, fontSize: 12, color: colors.textMuted, lineHeight: 17 },
+  monthRow: { flexDirection: "row", alignItems: "center", paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.divider },
+  monthLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.text, flex: 1 },
+  monthJobs: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginRight: spacing.lg },
+  monthEarn: { fontFamily: fonts.heading, fontSize: 13, color: colors.success },
 });

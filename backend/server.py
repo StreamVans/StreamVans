@@ -33,6 +33,7 @@ from emailer import (
 from fastapi.responses import Response, RedirectResponse
 
 import asyncio
+import calendar
 import gcal
 from auth import hash_password, verify_password, create_driver_token, decode_driver_token
 from push import push_router, send_push
@@ -2072,6 +2073,122 @@ async def delete_address(addr_id: str, customer: dict = Depends(get_current_cust
     return {"ok": True}
 
 
+# ---------------- Driver performance stats ----------------
+@api_router.get("/drivers/stats")
+async def driver_stats(driver: dict = Depends(get_current_driver)):
+    """Bid win rate, average response time, rating trend and monthly history."""
+    bids = await db.bids.find({"driverId": driver["id"]}, {"_id": 0}).to_list(1000)
+    total_bids = len(bids)
+    won = sum(1 for b in bids if b.get("status") == "accepted")
+    win_rate = round(won / total_bids * 100) if total_bids else 0
+
+    # Response time = minutes between a job being posted and this driver's bid.
+    job_ids = list({b["jobId"] for b in bids})
+    job_created = {j["id"]: j.get("createdAt") for j in await db.jobs.find(
+        {"id": {"$in": job_ids}}, {"_id": 0, "id": 1, "createdAt": 1}).to_list(1000)}
+    resp_minutes = []
+    for b in bids:
+        posted, bid_at = job_created.get(b["jobId"]), b.get("createdAt")
+        if not posted or not bid_at:
+            continue
+        try:
+            mins = (datetime.fromisoformat(bid_at) - datetime.fromisoformat(posted)).total_seconds() / 60
+            resp_minutes.append(max(0.0, mins))
+        except ValueError:
+            continue
+    avg_response = round(sum(resp_minutes) / len(resp_minutes)) if resp_minutes else None
+
+    rated = await db.jobs.find(
+        {"assignedDriverId": driver["id"], "rating": {"$gte": 1}},
+        {"_id": 0, "rating": 1, "reviewedAt": 1, "jobType": 1},
+    ).sort("reviewedAt", 1).to_list(200)
+    trend = [{"date": (r.get("reviewedAt") or "")[:10], "rating": r["rating"], "jobType": r.get("jobType")}
+             for r in rated][-10:]
+
+    completed = await db.jobs.find(
+        {"assignedDriverId": driver["id"], "status": "completed"},
+        {"_id": 0, "completedAt": 1, "driverEarnings": 1},
+    ).to_list(1000)
+    monthly: Dict[str, dict] = {}
+    for j in completed:
+        m = (j.get("completedAt") or "")[:7]
+        if not m:
+            continue
+        row = monthly.setdefault(m, {"month": m, "completed": 0, "earnings": 0.0})
+        row["completed"] += 1
+        row["earnings"] = round(row["earnings"] + float(j.get("driverEarnings") or 0), 2)
+    monthly_list = sorted(monthly.values(), key=lambda x: x["month"])[-6:]
+
+    return {
+        "totalBids": total_bids, "wonBids": won, "winRate": win_rate,
+        "avgResponseMinutes": avg_response,
+        "rating": round(float(driver.get("rating", 0) or 0), 1),
+        "reviewCount": int(driver.get("reviewCount", 0)),
+        "completedJobs": int(driver.get("completedJobs", 0)),
+        "totalEarnings": round(float(driver.get("totalEarnings", 0) or 0), 2),
+        "ratingTrend": trend, "monthly": monthly_list,
+    }
+
+
+# ---------------- Recurring bookings (repeat without re-entering) ----------------
+class RepeatInput(BaseModel):
+    frequency: str  # weekly | biweekly | monthly
+    count: int = 1
+
+
+def _add_interval(d, frequency: str, steps: int):
+    if frequency == "monthly":
+        month_index = d.month - 1 + steps
+        year, month = d.year + month_index // 12, month_index % 12 + 1
+        day = min(d.day, calendar.monthrange(year, month)[1])
+        return d.replace(year=year, month=month, day=day)
+    return d + timedelta(days={"weekly": 7, "biweekly": 14}[frequency] * steps)
+
+
+@api_router.post("/bookings/{booking_id}/repeat")
+async def repeat_booking(booking_id: str, data: RepeatInput, background_tasks: BackgroundTasks,
+                         customer: dict = Depends(get_current_customer)):
+    if data.frequency not in ("weekly", "biweekly", "monthly"):
+        raise HTTPException(status_code=400, detail="Frequency must be weekly, biweekly or monthly.")
+    count = max(1, min(int(data.count or 1), 12))
+    src = await db.bookings.find_one({"id": booking_id})
+    if not src or (src.get("email") or "").lower() != customer["email"].lower():
+        raise HTTPException(status_code=404, detail="Booking not found")
+    try:
+        base = datetime.strptime(src["date"], "%Y-%m-%d").date()
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="This booking has no valid date to repeat from.")
+    today = datetime.now(timezone.utc).date()
+    if base < today:
+        base = today
+
+    series_id = src.get("seriesId") or f"SR-{uuid.uuid4().hex[:8].upper()}"
+    drop = {"id", "createdAt", "paymentStatus", "status", "amountPaid", "balanceDue",
+            "reminderSent", "reminderSentAt", "calendarEventId", "seriesId", "recurrence"}
+    created, skipped = [], []
+    for i in range(1, count + 1):
+        occ_date = _add_interval(base, data.frequency, i).isoformat()
+        if not await availability_for_resource(src["resource"], occ_date, src["slot"]):
+            skipped.append(occ_date)
+            continue
+        clone = {k: v for k, v in clean(src).items() if k not in drop}
+        clone.update({
+            "id": gen_booking_id(), "createdAt": now_iso(), "date": occ_date,
+            "paymentStatus": "unpaid",
+            "status": "Awaiting Payment" if src.get("paymentChoice") == "Pay online" else "Confirmed",
+            "seriesId": series_id, "recurrence": {"frequency": data.frequency, "index": i},
+        })
+        await db.bookings.insert_one(clone)
+        background_tasks.add_task(sync_booking_calendar, clone["id"])
+        created.append({"id": clone["id"], "date": occ_date})
+    await db.bookings.update_one({"id": booking_id}, {"$set": {"seriesId": series_id}})
+    if created:
+        await notify(customer["email"], "Repeat bookings created",
+                     f"{len(created)} {data.frequency} repeat(s) of {src.get('package', 'your booking')} scheduled.",
+                     "info", url="/(customer)/orders")
+    return {"ok": True, "seriesId": series_id, "created": created, "skipped": skipped}
+
+
 
 @api_router.post("/jobs/{job_id}/cancel")
 async def cancel_job(job_id: str, background_tasks: BackgroundTasks, token: str = Query(...)):
@@ -2603,7 +2720,46 @@ async def seed_review_account():
             "driverName": "Apple Review", "amount": 90.0, "message": "Done many Perth-Dundee runs.",
             "etaText": "Morning slot", "status": "accepted", "createdAt": now,
         })
-        await db.jobs.insert_many([job_open, job_active, job_done])
+        # -- Rated history jobs (drive the driver stats/rating trend demo) --
+        month_ago = (datetime.now(timezone.utc) - timedelta(days=32)).isoformat()
+        two_months = (datetime.now(timezone.utc) - timedelta(days=61)).isoformat()
+        job_hist1 = {
+            **base, "id": "JOB-REVIEW004", "jobType": "Flat Removal", "pickupArea": "DD4",
+            "deliveryArea": "DD1", "pickupFull": "8 Pitkerro Rd, Dundee DD4 8ES",
+            "deliveryFull": "1 Review Street, Dundee DD1 1AA", "date": month_ago[:10],
+            "timePreference": "Morning", "itemDescription": "Studio flat contents",
+            "accessNotes": "", "budget": "\u00a3120", "status": "completed",
+            "customerToken": "reviewtoken0004", "bidCount": 1, "paymentStatus": "paid",
+            "escrowStatus": "released", "payoutStatus": "paid", "assignedDriverId": "DRV-REVIEW001",
+            "acceptedBidId": "BID-REVIEW005", "acceptedAmount": 120.0,
+            "commission": round(120.0 * COMMISSION_RATE, 2),
+            "driverEarnings": round(120.0 * (1 - COMMISSION_RATE), 2),
+            "paidAt": month_ago, "completedAt": month_ago,
+            "reviewed": True, "rating": 5, "review": "Brilliant — quick and careful.", "reviewedAt": month_ago,
+        }
+        job_hist2 = {
+            **base, "id": "JOB-REVIEW005", "jobType": "Appliance Delivery", "pickupArea": "DD2",
+            "deliveryArea": "PH2", "pickupFull": "Unit 2, Camperdown Rd, Dundee DD2 3AA",
+            "deliveryFull": "14 South St, Perth PH2 8PG", "date": two_months[:10],
+            "timePreference": "Afternoon", "itemDescription": "Washing machine + dryer",
+            "accessNotes": "", "budget": "\u00a380", "status": "completed",
+            "customerToken": "reviewtoken0005", "bidCount": 1, "paymentStatus": "paid",
+            "escrowStatus": "released", "payoutStatus": "paid", "assignedDriverId": "DRV-REVIEW001",
+            "acceptedBidId": "BID-REVIEW006", "acceptedAmount": 80.0,
+            "commission": round(80.0 * COMMISSION_RATE, 2),
+            "driverEarnings": round(80.0 * (1 - COMMISSION_RATE), 2),
+            "paidAt": two_months, "completedAt": two_months,
+            "reviewed": True, "rating": 4, "review": "Good service, slightly late.", "reviewedAt": two_months,
+        }
+        await db.bids.insert_many([
+            {"id": "BID-REVIEW005", "jobId": "JOB-REVIEW004", "driverId": "DRV-REVIEW001",
+             "driverName": "Apple Review", "amount": 120.0, "message": "Can do the morning slot.",
+             "etaText": "9am", "status": "accepted", "createdAt": month_ago},
+            {"id": "BID-REVIEW006", "jobId": "JOB-REVIEW005", "driverId": "DRV-REVIEW001",
+             "driverName": "Apple Review", "amount": 80.0, "message": "Two-man lift available.",
+             "etaText": "Afternoon", "status": "accepted", "createdAt": two_months},
+        ])
+        await db.jobs.insert_many([job_open, job_active, job_done, job_hist1, job_hist2])
 
         # -- 4) Review driver has a pending bid on an open demo job (populates "My Bids") --
         demo = await db.jobs.find_one({"id": "JOB-DEMO0001", "status": "open"})

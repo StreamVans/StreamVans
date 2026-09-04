@@ -189,3 +189,10 @@ export const addSavedAddress = (label: string, address: string) =>
   api("/customers/addresses", { method: "POST", body: { label, address } });
 export const deleteSavedAddress = (id: string) =>
   api(`/customers/addresses/${id}`, { method: "DELETE" });
+
+/* ----------------------------- driver stats ------------------------------ */
+export const driverStats = () => api("/drivers/stats");
+
+/* --------------------------- recurring bookings -------------------------- */
+export const repeatBooking = (id: string, frequency: string, count: number) =>
+  api(`/bookings/${id}/repeat`, { method: "POST", body: { frequency, count } });
