@@ -28,6 +28,9 @@ export default function CustomerLayout() {
       <Tabs.Screen name="job/[id]" options={{ href: null }} />
       <Tabs.Screen name="booking/[id]" options={{ href: null }} />
       <Tabs.Screen name="legal/[slug]" options={{ href: null }} />
+      <Tabs.Screen name="chat/[jobId]" options={{ href: null }} />
+      <Tabs.Screen name="notifications" options={{ href: null }} />
+      <Tabs.Screen name="support" options={{ href: null }} />
     </Tabs>
   );
 }

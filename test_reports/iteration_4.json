@@ -1,0 +1,67 @@
+{
+  "summary": "Iteration 4 — full-stack review of chat, notifications, driver availability, push relay (placeholder key), and the theme+CTAs refresh. Backend: 13/13 PASS in /app/backend/tests/test_iter4_chat_notifs_push.py (chat viewer/token/bearer access + happy path both sides + 400 no-assigned-driver + 403 wrong-token, notifications list+unread+/read + bid creates customer notification against review@ using JOB-REVIEW001, driver /availability off/on round-trip reflected in /drivers/me, push register with placeholder key returns a controlled 500 HTTPException JSON body — not a stack trace — and chat POST still returns 200 despite the failing send_push relay). Frontend on 390x844 mobile viewport: Customer home shows the new stacked CTAs — 'Book Now' (blue #075AA5), 'Get Instant Quotes' (green #059669), 'Post a Job' (bright blue #0277D6) — plus the StreamVans logo image, 'Hi Apple 👋' greeting fully visible (no overlap with the bell), and the notification-bell top-right with an unread badge. Chat flow verified end-to-end on the web preview: customer -> Orders -> order-job-JOB-REVIEW002 -> Chat -> chat-input + chat-send -> bubble appears; driver -> My Jobs -> chat-JOB-REVIEW002 -> customer message is visible on the left, driver replies work. Driver availability: availability-toggle switches 'You're online' -> 'You're offline' empty state (jobs feed correctly hidden) and back. Driver navigate buttons: nav-pickup-JOB-REVIEW002 and nav-dropoff-JOB-REVIEW002 both present and clickable on the JOB-REVIEW002 my-jobs card. Notifications screen lists both 'chat' and 'bid' kinds with unread red dot; Help & Support (customer + driver) opens FAQ with expandable questions (faq-0 works). Regression: the customer live-tracking card at /(customer)/job/JOB-REVIEW002 now renders cleanly (previous iteration_3 'Maximum update depth exceeded' render-loop bug is FIXED — 'Live tracking' section + 'Driver is sharing live location' + 'Open live map' button all paint, no red overlay). Admin Payments(Stripe) section still renders with TEST MODE + Valid indicators. 0 console errors on customer + driver + admin flows. Deprecated packages detected: none. SafeAreaView issues detected: none. React Native issues detected: 1 pre-existing shadow* -> boxShadow deprecation warning (non-blocking) + 1 pre-existing 'expo-notifications listener not supported on web' warning (expected — web-guarded by design).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Customer Home",
+        "issues": ["3 CTAs (Book Now / Get Instant Quotes / Post a Job) render with website palette (blue #075AA5 / green #059669 / bright blue #0277D6), 44px+ touch targets, correct chevron + subtitle + icon; bell is absolutely positioned top-right without overlapping the 'Hi <name>' greeting."]
+      },
+      {
+        "screen": "Driver Home",
+        "issues": ["'You're online' card + Switch (availability-toggle) sits above jobs feed; offline empty state uses moon icon + clear copy ('Flip the switch above to go online...') — good UX."]
+      },
+      {
+        "screen": "Chat (customer & driver)",
+        "issues": ["Bubble colors match the two portal themes (blue for customer sender, orange for driver sender), timestamps under each bubble, chat-input + chat-send footer sticky at the bottom — clean, no overflow on 390-wide viewport."]
+      },
+      {
+        "screen": "Notifications",
+        "issues": ["Icon per kind (bid = tag, chat = message), unread red dot, relative-time (2m/3m ago) — visually consistent with the rest of the app."]
+      }
+    ],
+    "react_native_issues": [
+      {
+        "component": "global (StyleSheet shadow*)",
+        "issue": "Pre-existing console warning: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' Non-blocking. Carried over from iteration_1/2/3."
+      },
+      {
+        "component": "expo-notifications (web)",
+        "issue": "Console warning: '[expo-notifications] Listening to push token changes is not yet fully supported on web. Adding a listener will have no effect.' Expected — the codebase already web-guards native push init. Non-blocking on web preview; irrelevant on iOS/Android builds."
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter4_chat_notifs_push.py",
+    "/app/test_reports/pytest/iter4_results.xml"
+  ],
+  "action_items": [
+    "Optional cleanup (still carried): migrate shadow* styles to boxShadow (non-blocking web-only warning).",
+    "Optional cleanup: server.py is now ~2650 lines — recommend splitting into routers/{chat,notifications,availability,push,...} to stay within the 700-line review guideline."
+  ],
+  "critical_code_review_comments": [
+    "server.py _chat_viewer correctly gates on assignedDriverId (400 before booking), then dual-authenticates via customerToken query param OR driver bearer JWT — the token-vs-bearer split is the correct separation because customers don't hold a driver-token schema.",
+    "server.py notify() is best-effort: it inserts the in-app notification FIRST, then wraps send_push in try/except and only logger.warnings on failure — this is exactly the non-blocking contract required with the placeholder EMERGENT_PUSH_KEY. Verified end-to-end: chat POST returns 200 even when the /api/v1/push upstream 401s.",
+    "push.py register_push raises HTTPException(500) on 401 upstream — clean JSON error to the client; no raw traceback. Note: currently reports 'EMERGENT_PUSH_KEY missing or invalid' as a 500 — consider re-mapping to 503 (service unavailable) since the placeholder is a deployment concern, not a server bug. Minor.",
+    "server.py set_availability persists only {online: bool} and returns the echoed state — clean and idempotent.",
+    "NotificationBell polls via useFocusEffect only; no infinite-loop risk since it depends on []. Good.",
+    "Bid notification path (POST /api/jobs/{id}/bids -> notify(job.customerEmail, kind='bid')) correctly targets the customer email as the JWT sub for /api/notifications. Verified via JOB-REVIEW001 (owned by review@) — JOB-DEMO0001 is owned by customer@ (mis-stated in test_credentials.md line 8, worth a doc fix)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter4_chat_notifs_push.py (new; 13 tests)"
+  ],
+  "success_rate": {
+    "backend": "100% (13/13 in test_iter4_chat_notifs_push.py); prior 11/11 iteration_3 + 54/54 iteration_2 not re-run in this iteration.",
+    "frontend": "100% of the requested review items — theme+CTAs, notification-bell, chat customer+driver, availability toggle, nav-pickup/nav-dropoff, notifications screen, customer+driver Help & Support, regression on live tracking (fixed) and admin Payments(Stripe) — all verified."
+  },
+  "seed_data_creation": "Backend tests only INSERT chat messages / notifications and place ONE additional bid on JOB-REVIEW001 (skipped automatically if the demo driver already has a live bid). No demo/review accounts are deleted. JOB-REVIEW002 remains at en_route (not advanced past). All test-created bids are marketplace state changes on JOB-REVIEW001 (which is meant to be bid on).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `pytest /app/backend/tests/test_iter4_chat_notifs_push.py -v` (~5s, 13 tests). Uses EXPO_PUBLIC_BACKEND_URL from /app/frontend/.env. Key testIDs verified in this iteration: cta-book, cta-quotes, cta-post, notification-bell, order-job-JOB-REVIEW002, open-chat, chat-input, chat-send, availability-toggle, chat-JOB-REVIEW002, nav-pickup-JOB-REVIEW002, nav-dropoff-JOB-REVIEW002, share-location-JOB-REVIEW002, faq-0. Iteration_3's customer job render-loop bug is confirmed FIXED end-to-end. If the next agent needs to re-test bid notifications, note that JOB-DEMO0001 is owned by customer@streamvans.com — NOT review@ — so use JOB-REVIEW001 for review-customer notification tests.",
+  "rca_of_issue": "N/A — no regressions or new bugs detected this iteration."
+}

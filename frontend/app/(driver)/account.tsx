@@ -5,8 +5,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, Chip, Divider, ListRow, SectionTitle, Stars } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
+import { DeleteAccountCard } from "@/src/components/DeleteAccountCard";
 import { useAuth } from "@/src/context/AuthContext";
-import { uploadDriverDocBase64 } from "@/src/api/client";
+import { deleteDriverAccount, uploadDriverDocBase64 } from "@/src/api/client";
 import { pickImage, takePhoto } from "@/src/utils/pickImage";
 import { LEGAL } from "@/src/constants/legal";
 import { driverStatusMeta } from "@/src/utils/format";
@@ -83,6 +84,13 @@ export default function DriverAccount() {
         </Card>
 
         <Card>
+          <Text style={styles.sectionTitle}>Support</Text>
+          <ListRow icon="help-circle" title="Help & Support" onPress={() => router.push("/(driver)/support")} />
+          <Divider />
+          <ListRow icon="notifications" title="Notifications" onPress={() => router.push("/(driver)/notifications")} />
+        </Card>
+
+        <Card>
           <Text style={styles.sectionTitle}>Legal</Text>
           {LEGAL.map((l, i) => (
             <View key={l.slug}>
@@ -93,6 +101,8 @@ export default function DriverAccount() {
         </Card>
 
         <Button title="Sign out" variant="outline" icon="log-out" onPress={async () => { await signOut(); router.replace("/(auth)/welcome"); }} testID="driver-signout" />
+
+        <DeleteAccountCard onDelete={deleteDriverAccount} />
       </ScrollView>
     </View>
   );

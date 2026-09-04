@@ -1,6 +1,7 @@
 import React from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,14 +19,20 @@ export function Logo({ size = 22, light = false, withLtd = true }: { size?: numb
   const stream = light ? "#FFFFFF" : colors.brandDark;
   const vans = light ? "#9CC4F2" : colors.brand;
   return (
-    <View style={{ flexDirection: "row", alignItems: "baseline" }}>
-      <Text style={{ fontFamily: fonts.display, fontSize: size, color: stream, letterSpacing: -0.5 }}>Stream</Text>
-      <Text style={{ fontFamily: fonts.display, fontSize: size, color: vans, letterSpacing: -0.5 }}>Vans</Text>
-      {withLtd && (
-        <Text style={{ fontFamily: fonts.medium, fontSize: size * 0.5, color: light ? "#9CC4F2" : colors.textMuted, marginLeft: 4 }}>
-          Ltd
-        </Text>
-      )}
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <Image
+        source={require("@/assets/images/logo.png")}
+        style={{ width: size * 1.6, height: size * 1.6, borderRadius: size * 0.4, marginRight: 8 }}
+      />
+      <View style={{ flexDirection: "row", alignItems: "baseline" }}>
+        <Text style={{ fontFamily: fonts.display, fontSize: size, color: stream, letterSpacing: -0.5 }}>Stream</Text>
+        <Text style={{ fontFamily: fonts.display, fontSize: size, color: vans, letterSpacing: -0.5 }}>Vans</Text>
+        {withLtd && (
+          <Text style={{ fontFamily: fonts.medium, fontSize: size * 0.5, color: light ? "#9CC4F2" : colors.textMuted, marginLeft: 4 }}>
+            Ltd
+          </Text>
+        )}
+      </View>
     </View>
   );
 }

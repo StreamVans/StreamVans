@@ -503,3 +503,29 @@ def send_dispute_admin(job: Dict[str, Any], by: str, reason: str) -> bool:
                       rows, "", badge)
     return _send(_cfg("ADMIN_EMAIL", "info@streamvans.com"), f"[StreamVans Admin] Dispute — {job.get('id')}", html)
 
+
+def send_booking_reminder(booking: Dict[str, Any]) -> bool:
+    """Day-before reminder for a confirmed website/app booking."""
+    badge = (
+        "<span style='display:inline-block;background:#dbeafe;color:#1d4ed8;font-size:12px;"
+        "font-weight:700;padding:6px 12px;border-radius:999px'>Reminder: tomorrow</span>"
+    )
+    html = _shell(
+        f"See you tomorrow, {booking.get('customerName','')}!",
+        "A friendly reminder that your StreamVans booking is scheduled for tomorrow. "
+        "Details are below — if anything has changed, call us on 01382 699 500 and we'll sort it.",
+        booking, badge,
+    )
+    return _send(booking.get("email"), f"Reminder: StreamVans booking {booking.get('id')} is tomorrow", html)
+
+
+def send_job_reminder(job: Dict[str, Any], manage_url: str) -> bool:
+    """Day-before reminder for a paid marketplace job with a booked driver."""
+    rows = _job_rows(job)
+    html = _mkt_shell(
+        "Your move is tomorrow",
+        "A friendly reminder that your booked StreamVans job is scheduled for tomorrow. "
+        "Your driver's contact details are on your job page if you need to coordinate.",
+        rows, _mkt_button(manage_url, "View job & driver details"))
+    return _send(job.get("customerEmail"), f"Reminder: StreamVans job {job.get('id')} is tomorrow", html)
+

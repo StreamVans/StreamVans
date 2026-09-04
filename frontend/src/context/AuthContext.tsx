@@ -12,6 +12,7 @@ import {
   Session,
   staffLoginApi,
 } from "@/src/api/client";
+import { registerForPush } from "@/src/utils/push";
 
 type AuthValue = {
   session: Session | null;
@@ -41,6 +42,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     })();
   }, []);
+
+  // Register this device for push notifications, keyed to the app user id.
+  useEffect(() => {
+    if (!session?.profile) return;
+    const uid = session.role === "driver" ? session.profile.id : session.role === "customer" ? session.profile.email : null;
+    if (uid) registerForPush(uid);
+  }, [session?.role, session?.profile?.id, session?.profile?.email]);
 
   const persist = useCallback(async (next: Session) => {
     await saveSession(next);

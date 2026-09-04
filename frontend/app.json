@@ -12,7 +12,8 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Take photos of items and proof of delivery",
-        "NSPhotoLibraryUsageDescription": "Attach item and document photos to bookings"
+        "NSPhotoLibraryUsageDescription": "Attach item and document photos to bookings",
+        "NSLocationWhenInUseUsageDescription": "Share your live location with customers during jobs"
       },
       "bundleIdentifier": "com.emergent.streamvansplatform.yp0zdh"
     },
@@ -24,7 +25,9 @@
       "edgeToEdgeEnabled": true,
       "permissions": [
         "CAMERA",
-        "READ_MEDIA_IMAGES"
+        "READ_MEDIA_IMAGES",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
       ],
       "package": "com.emergent.streamvansplatform.yp0zdh"
     },
@@ -35,6 +38,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {

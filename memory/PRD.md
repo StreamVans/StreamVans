@@ -118,3 +118,23 @@ Insurance: GIT £10,000, Cargo £15,000/load, Public Liability £5m.
 - Deploy & website sync guide: /app/DEPLOY_AND_SYNC.md (Publish → set website REACT_APP_BACKEND_URL to prod URL → run MIGRATION.md script → checklist incl. GCal redirect URI + Stripe live key swap).
 - Known platform blocker: previous deploy failed at v3.InitialDeploy.MongoUserSetup (SCRAM-SHA-1) — platform-side; contact support@emergent.sh if it recurs.
 - Store-readiness gap flagged by health check: no in-app account deletion (Apple 5.1.1(v)) — suggested as next feature.
+
+## Update — June 2026 (4 features shipped, iteration_3: backend 11/11 PASS, frontend PASS after fix)
+1. Account deletion (Apple 5.1.1(v)): DELETE /api/customers/me (anonymises jobs/bookings, cancels open jobs, blocked while paid job in progress) + DELETE /api/drivers/me (withdraws open bids, blocked while assigned job active). UI: DeleteAccountCard (two-step inline confirm, web-safe) on both Account tabs.
+2. Stripe live-key switch panel: GET /api/admin/stripe-status (staff) → mode/keyValid/charges/payouts/accountName; Admin dashboard "Payments (Stripe)" card with TEST/LIVE badge + go-live instructions.
+3. Live driver tracking: driver my-jobs "Share live location" switch (expo-location foreground watch → POST /api/jobs/{id}/location every 15s/30m; permissions contract w/ Open Settings). Customer job screen polls every 12s while en_route/loading/delivered and renders DriverMap (react-native-maps native / DriverMap.web.tsx fallback with Open live map). app.json: location permissions added. Background tracking needs native build (not Expo Go).
+4. Day-before reminders: hourly asyncio loop (_reminder_loop on startup) → send_booking_reminder/send_job_reminder (SendGrid), idempotent via reminderSent atomic claim.
+- BUG FIXED: infinite render loop on customer job screen (useFocusEffect on web) → single useEffect [load, tracking].
+- JOB-REVIEW002 now en_route with driverLocation set — intentional, gives Apple reviewer instant live-tracking demo.
+- New packages: expo-location, react-native-maps. Test files: /app/backend/tests/test_new_features.py.
+
+## Update — June 2026 (website spec sync, iteration_4: 13/13 backend + all frontend PASS)
+User uploaded full spec docx (match streamvans.com look/feel + missing MVP features). Shipped:
+1. Re-theme to live site palette (sampled streamvans.com): brand #075AA5, brandBright #0277D6, success/CTA green #059669, orange #F97316, navy #12213A, bg #F8F9FA; Inter fonts (assets/fonts/Inter-*.ttf); real site logo (assets/images/logo.png) in Logo component; customer home = 3 stacked site-style CTAs (Book Now blue / Get Instant Quotes green / Post a Job bright blue).
+2. In-app chat per booked job: GET/POST /api/jobs/{id}/chat (customer via job token, assigned driver via bearer), JobChat component, routes (customer)/chat/[jobId] + (driver)/chat/[jobId]; entry via customer job screen "Chat" + driver my-jobs "Chat".
+3. Notifications centre: notify() helper (db.notifications + push) wired into bid/payment/status/complete/payout/verification/chat events; GET /api/notifications + POST /api/notifications/read; NotificationBell (unread badge) on both home screens; NotificationsPanel screens.
+4. Driver availability toggle: PATCH /api/drivers/availability, Switch on driver home, offline hides feed.
+5. Navigate buttons (maps deep link) on active driver jobs (utils/maps.ts openMaps).
+6. Help & Support FAQ screens both portals (SupportContent) + Account links.
+7. Emergent managed push: backend/push.py (POST /api/register-push relay + send_push), EMERGENT_PUSH_KEY=placeholder in .env (deployer injects real key — NEVER edit), _layout.tsx module-scope handler + android channel + tap handlers + weekly denied-nudge, registerForPush on login (customer email / driver id as user_id), expo-notifications plugin in app.json. PENDING FROM USER: google-services.json (Firebase) → save as frontend/google-services.json + set expo.android.googleServicesFile. Push only works on real builds after deploy (not Expo Go).
+- Tests: /app/backend/tests/test_iter4_chat_notifs_push.py (13/13).

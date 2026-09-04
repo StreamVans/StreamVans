@@ -1,10 +1,11 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useLocalSearchParams, useFocusEffect } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, Field, Input, Loader, SectionTitle, Stars } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
+import { DriverMap } from "@/src/components/DriverMap";
 import { acceptBid, cancelJob, confirmJobComplete, manageJob, raiseDispute, reviewJob } from "@/src/api/client";
 import { payWithStripe } from "@/src/utils/pay";
 import { gbp, jobStatusMeta, paymentMeta } from "@/src/utils/format";
@@ -31,7 +32,16 @@ export default function CustomerJob() {
     if (!id || !token) return;
     manageJob(id, token).then(setJob).catch((e) => toast.show(e.message, "error"));
   }, [id, token]);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  // Initial fetch + 12s live-tracking refresh while the driver is on the move.
+  // (Single effect — useFocusEffect loops on web where the screen is always "focused".)
+  const tracking = ["en_route", "loading", "delivered"].includes(job?.status);
+  useEffect(() => {
+    load();
+    if (!tracking) return;
+    const t = setInterval(load, 12000);
+    return () => clearInterval(t);
+  }, [load, tracking]);
 
   const onAccept = async (bidId: string) => {
     setBusy(true);
@@ -115,6 +125,13 @@ export default function CustomerJob() {
           </>
         )}
 
+        {job.driverLocation && ["en_route", "loading", "delivered"].includes(job.status) && (
+          <>
+            <SectionTitle title="Live tracking" />
+            <DriverMap location={job.driverLocation} />
+          </>
+        )}
+
         {job.driver && (
           <>
             <SectionTitle title="Your driver" />
@@ -133,7 +150,7 @@ export default function CustomerJob() {
               {job.driver.phone && (
                 <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
                   <Button small title="Call" icon="call" onPress={() => Linking.openURL(`tel:${job.driver.phone}`)} />
-                  <Button small variant="ghost" title="Message" icon="chatbubble" onPress={() => Linking.openURL(`sms:${job.driver.phone}`)} />
+                  <Button small variant="success" title="Chat" icon="chatbubbles" onPress={() => router.push(`/(customer)/chat/${job.id}?token=${token}`)} testID="open-chat" />
                 </View>
               )}
             </Card>
@@ -158,7 +175,7 @@ export default function CustomerJob() {
                 </View>
                 {b.message ? <Text style={styles.bidMsg}>&ldquo;{b.message}&rdquo;</Text> : null}
                 {b.etaText ? <Text style={styles.dMeta}>ETA: {b.etaText}</Text> : null}
-                <Button small title={`Accept & pay ${gbp(b.amount)}`} icon="card" onPress={() => onAccept(b.id)} loading={busy} style={{ marginTop: spacing.sm }} testID={`accept-${b.id}`} />
+                <Button small title={`Accept & pay ${gbp(b.amount)}`} icon="card" variant="success" onPress={() => onAccept(b.id)} loading={busy} style={{ marginTop: spacing.sm }} testID={`accept-${b.id}`} />
               </Card>
             ))}
           </>

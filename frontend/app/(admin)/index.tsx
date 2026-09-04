@@ -2,17 +2,21 @@ import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { ScreenHeader } from "@/src/components/Header";
-import { Card, KPICard, Loader, SectionTitle } from "@/src/components/ui";
+import { Badge, Card, KPICard, Loader, SectionTitle } from "@/src/components/ui";
 import { useAuth } from "@/src/context/AuthContext";
-import { adminReporting } from "@/src/api/client";
+import { adminReporting, adminStripeStatus } from "@/src/api/client";
 import { gbp } from "@/src/utils/format";
 import { colors, fonts, spacing } from "@/src/theme/theme";
 
 export default function AdminDashboard() {
   const { signOut } = useAuth();
   const [r, setR] = useState<any>(null);
+  const [stripe, setStripe] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const load = useCallback(() => { adminReporting().then(setR).catch(() => setR(null)); }, []);
+  const load = useCallback(() => {
+    adminReporting().then(setR).catch(() => setR(null));
+    adminStripeStatus().then(setStripe).catch(() => setStripe(null));
+  }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   if (!r) return <View style={{ flex: 1, backgroundColor: colors.bg }}><ScreenHeader title="Dashboard" /><Loader /></View>;
@@ -55,6 +59,27 @@ export default function AdminDashboard() {
           <Row label="Cancelled" value={r.cancelledJobs} last />
         </Card>
 
+        <SectionTitle title="Payments (Stripe)" />
+        <Card>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.sm }}>
+            <Badge
+              label={stripe?.mode === "live" ? "LIVE MODE" : "TEST MODE"}
+              color={stripe?.mode === "live" ? colors.success : colors.warning}
+              bg={stripe?.mode === "live" ? colors.successTint : colors.warningTint}
+              icon="card"
+            />
+            {stripe?.accountName ? <Text style={styles.stripeAcct}>{stripe.accountName}</Text> : null}
+          </View>
+          <Row label="API key" value={stripe ? (stripe.keyValid ? "Valid ✓" : "Invalid ✕") : "Checking…"} />
+          <Row label="Charges" value={stripe?.chargesEnabled ? "Enabled ✓" : "Disabled"} />
+          <Row label="Payouts" value={stripe?.payoutsEnabled ? "Enabled ✓" : "Disabled"} last />
+          {stripe?.mode !== "live" && (
+            <Text style={styles.stripeNote}>
+              Test mode — no real money moves. To go live: replace STRIPE_SECRET_KEY with your sk_live key in the deployment environment settings and redeploy. This panel turns green when the live key is valid.
+            </Text>
+          )}
+        </Card>
+
         <SectionTitle title="Drivers" />
         <Card>
           <Row label="Total drivers" value={r.totalDrivers} />
@@ -83,4 +108,6 @@ const styles = StyleSheet.create({
   rowLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.textSecondary },
   rowValue: { fontFamily: fonts.heading, fontSize: 15, color: colors.text },
   logout: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brand },
+  stripeAcct: { fontFamily: fonts.medium, fontSize: 12, color: colors.textSecondary },
+  stripeNote: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: spacing.md, lineHeight: 17 },
 });

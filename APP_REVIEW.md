@@ -31,7 +31,14 @@ credentials (review@streamvans.com / Review123!) work in all three:
    you can bid on other open jobs.
 
 3. STAFF/ADMIN portal — the same login opens the admin dashboard (bookings,
-   jobs, driver verification, payouts).
+   jobs, driver verification, payouts, Stripe status).
+
+Account deletion (guideline 5.1.1(v)) is available in-app on the Account tab
+of both the Customer and Driver portals ("Delete account", two-step confirm).
+
+Live tracking demo: the driver side of the pre-loaded active job is "En route"
+and sharing location, so the Customer portal (Orders → Single Item Delivery)
+shows the live tracking map immediately.
 
 No real charges occur (Stripe test mode). Emails are transactional
 (booking/bid confirmations) via SendGrid.

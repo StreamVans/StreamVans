@@ -1,11 +1,13 @@
 import React, { useCallback, useState } from "react";
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
+import { LiveLocationShare } from "@/src/components/LiveLocationShare";
 import { driverMyJobs, driverUpdateJobStatus } from "@/src/api/client";
+import { openMaps } from "@/src/utils/maps";
 import { gbp, jobStatusMeta } from "@/src/utils/format";
 import { colors, fonts, spacing } from "@/src/theme/theme";
 
@@ -70,16 +72,22 @@ export default function DriverMyJobs() {
                     <Text style={styles.meta}>Earnings: {gbp(j.driverEarnings)} · Payout {j.payoutStatus || "—"}</Text>
                   </View>
                   {j.customerPhone && (
-                    <>
-                      <Button small title="Call" icon="call" variant="driver" full={false} onPress={() => Linking.openURL(`tel:${j.customerPhone}`)} />
-                      <Button small title="" icon="chatbubble" variant="ghost" full={false} onPress={() => Linking.openURL(`sms:${j.customerPhone}`)} style={{ marginLeft: 6 }} />
-                    </>
+                    <Button small title="Call" icon="call" variant="driver" full={false} onPress={() => Linking.openURL(`tel:${j.customerPhone}`)} />
                   )}
+                  <Button small title="Chat" icon="chatbubbles" variant="ghost" full={false} onPress={() => router.push(`/(driver)/chat/${j.id}`)} style={{ marginLeft: 6 }} testID={`chat-${j.id}`} />
                 </View>
+
+                {["accepted", "en_route", "loading"].includes(j.status) && (
+                  <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm }}>
+                    <Button small title="To pickup" icon="navigate" variant="outline" onPress={() => openMaps(j.pickupFull || j.pickupArea)} style={{ flex: 1 }} testID={`nav-pickup-${j.id}`} />
+                    <Button small title="To drop-off" icon="flag" variant="outline" onPress={() => openMaps(j.deliveryFull || j.deliveryArea)} style={{ flex: 1 }} testID={`nav-dropoff-${j.id}`} />
+                  </View>
+                )}
 
                 {next && (
                   <Button title={next.label} variant="driver" icon={next.icon} onPress={() => advance(j.id, next.status)} loading={busy === j.id} style={{ marginTop: spacing.md }} testID={`advance-${j.id}`} />
                 )}
+                {["en_route", "loading"].includes(j.status) && <LiveLocationShare jobId={j.id} />}
                 {j.status === "delivered" && <Text style={styles.waiting}>Waiting for the customer to confirm completion & release your payout.</Text>}
                 {j.status === "completed" && <Text style={styles.done}>✅ Completed · {j.payoutStatus === "paid" ? "Paid out" : "Payout pending"}</Text>}
               </Card>

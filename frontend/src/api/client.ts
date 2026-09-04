@@ -159,3 +159,26 @@ export const adminResolveDispute = (jobId: string, resolution: string) =>
 export const adminListBookings = () => api("/bookings");
 export const adminUpdateBookingStatus = (id: string, status: string) =>
   api(`/bookings/${id}/status`, { method: "PATCH", body: { status } });
+export const adminStripeStatus = () => api("/admin/stripe-status");
+
+/* --------------------------- account deletion --------------------------- */
+export const deleteCustomerAccount = () => api("/customers/me", { method: "DELETE" });
+export const deleteDriverAccount = () => api("/drivers/me", { method: "DELETE" });
+
+/* ----------------------------- live tracking ---------------------------- */
+export const sendDriverLocation = (jobId: string, lat: number, lng: number) =>
+  api(`/jobs/${jobId}/location`, { method: "POST", body: { lat, lng } });
+
+/* -------------------------------- chat ---------------------------------- */
+export const getJobChat = (jobId: string, token?: string) =>
+  api(`/jobs/${jobId}/chat`, { query: token ? { token } : undefined });
+export const sendJobChat = (jobId: string, text: string, token?: string) =>
+  api(`/jobs/${jobId}/chat`, { method: "POST", body: { text, token } });
+
+/* ----------------------------- notifications ---------------------------- */
+export const getNotifications = () => api("/notifications");
+export const markNotificationsRead = () => api("/notifications/read", { method: "POST" });
+
+/* ------------------------- driver availability -------------------------- */
+export const setDriverAvailability = (online: boolean) =>
+  api("/drivers/availability", { method: "PATCH", body: { online } });

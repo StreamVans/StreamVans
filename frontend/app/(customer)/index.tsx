@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Card, Logo, SectionTitle } from "@/src/components/ui";
 import { ContactRow } from "@/src/components/WhatsAppBar";
+import { NotificationBell } from "@/src/components/NotificationBell";
 import { useAuth } from "@/src/context/AuthContext";
 import { COMPANY, HERO_IMAGE, SERVICES, HOW_IT_WORKS_CUSTOMER, TRUST_BADGES } from "@/src/constants/company";
 import { colors, fonts, fontSize, radius, spacing } from "@/src/theme/theme";
@@ -18,7 +19,10 @@ export default function CustomerHome() {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: spacing.xxxl }}>
       <ImageBackground source={{ uri: HERO_IMAGE }} style={styles.hero}>
-        <LinearGradient colors={["rgba(10,37,64,0.45)", "rgba(10,37,64,0.92)"]} style={StyleSheet.absoluteFill} />
+        <LinearGradient colors={["rgba(14,46,82,0.45)", "rgba(14,46,82,0.92)"]} style={StyleSheet.absoluteFill} />
+        <View style={[styles.bell, { top: insets.top + spacing.sm }]}>
+          <NotificationBell href="/(customer)/notifications" light />
+        </View>
         <View style={[styles.heroInner, { paddingTop: insets.top + spacing.md }]}>
           <Logo size={24} light />
           <Text style={styles.hi}>Hi {firstName} 👋</Text>
@@ -27,15 +31,29 @@ export default function CustomerHome() {
       </ImageBackground>
 
       <View style={styles.actions}>
-        <Pressable style={styles.action} onPress={() => router.push("/(customer)/book")} testID="cta-book">
-          <View style={[styles.actionIcon, { backgroundColor: colors.brand }]}><Ionicons name="calendar" size={22} color="#fff" /></View>
-          <Text style={styles.actionTitle}>Book now</Text>
-          <Text style={styles.actionSub}>Vans, removals & logistics</Text>
+        <Pressable style={[styles.cta, { backgroundColor: colors.brand }]} onPress={() => router.push("/(customer)/book")} testID="cta-book">
+          <View style={styles.ctaIcon}><Ionicons name="calendar" size={20} color="#fff" /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.ctaTitle}>Book Now</Text>
+            <Text style={styles.ctaSub}>Secure your booking in minutes</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.8)" />
         </Pressable>
-        <Pressable style={styles.action} onPress={() => router.push("/(customer)/marketplace")} testID="cta-post">
-          <View style={[styles.actionIcon, { backgroundColor: colors.accent }]}><Ionicons name="megaphone" size={22} color="#fff" /></View>
-          <Text style={styles.actionTitle}>Post a job</Text>
-          <Text style={styles.actionSub}>Get driver quotes</Text>
+        <Pressable style={[styles.cta, { backgroundColor: colors.success }]} onPress={() => router.push("/(customer)/book")} testID="cta-quotes">
+          <View style={styles.ctaIcon}><Ionicons name="flash" size={20} color="#fff" /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.ctaTitle}>Get Instant Quotes</Text>
+            <Text style={styles.ctaSub}>Compare prices from verified providers</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.8)" />
+        </Pressable>
+        <Pressable style={[styles.cta, { backgroundColor: colors.brandBright }]} onPress={() => router.push("/(customer)/marketplace")} testID="cta-post">
+          <View style={styles.ctaIcon}><Ionicons name="megaphone" size={20} color="#fff" /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.ctaTitle}>Post a Job</Text>
+            <Text style={styles.ctaSub}>Get detailed quotes from drivers</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.8)" />
         </Pressable>
       </View>
 
@@ -88,15 +106,16 @@ export default function CustomerHome() {
 }
 
 const styles = StyleSheet.create({
-  hero: { height: 210 },
-  heroInner: { flex: 1, paddingHorizontal: spacing.lg, justifyContent: "flex-end", paddingBottom: spacing.lg, gap: 4 },
+  hero: { height: 250 },
+  heroInner: { flex: 1, paddingHorizontal: spacing.lg, justifyContent: "flex-end", paddingBottom: 52, gap: 4 },
   hi: { fontFamily: fonts.display, fontSize: 24, color: "#fff", marginTop: spacing.sm },
   tagline: { fontFamily: fonts.regular, fontSize: 13, color: "rgba(255,255,255,0.85)" },
-  actions: { flexDirection: "row", gap: spacing.md, paddingHorizontal: spacing.lg, marginTop: -32 },
-  action: { flex: 1, backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: 4, borderWidth: 1, borderColor: colors.border },
-  actionIcon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", marginBottom: spacing.sm },
-  actionTitle: { fontFamily: fonts.heading, fontSize: 16, color: colors.text },
-  actionSub: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary },
+  actions: { gap: spacing.sm, paddingHorizontal: spacing.lg, marginTop: -32 },
+  bell: { position: "absolute", right: spacing.lg, zIndex: 2 },
+  cta: { flexDirection: "row", alignItems: "center", gap: spacing.md, borderRadius: radius.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 64 },
+  ctaIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" },
+  ctaTitle: { fontFamily: fonts.heading, fontSize: 16, color: "#fff" },
+  ctaSub: { fontFamily: fonts.regular, fontSize: 12, color: "rgba(255,255,255,0.85)", marginTop: 1 },
   section: { paddingHorizontal: spacing.lg, marginTop: spacing.xl },
   servIcon: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.brandTint, alignItems: "center", justifyContent: "center" },
   servTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.text },

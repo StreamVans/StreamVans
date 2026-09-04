@@ -1,18 +1,20 @@
 import React, { useCallback, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader } from "@/src/components/ui";
+import { NotificationBell } from "@/src/components/NotificationBell";
 import { useAuth } from "@/src/context/AuthContext";
-import { availableJobs } from "@/src/api/client";
+import { availableJobs, setDriverAvailability } from "@/src/api/client";
 import { colors, fonts, spacing } from "@/src/theme/theme";
 
 export default function DriverJobs() {
-  const { profile } = useAuth();
+  const { profile, refreshDriver } = useAuth();
   const [jobs, setJobs] = useState<any[] | null>(null);
   const [error, setError] = useState<string>("");
   const [refreshing, setRefreshing] = useState(false);
+  const [online, setOnline] = useState<boolean>(profile?.online !== false);
 
   const load = useCallback(() => {
     availableJobs()
@@ -21,11 +23,31 @@ export default function DriverJobs() {
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  const toggleOnline = async (v: boolean) => {
+    setOnline(v);
+    try { await setDriverAvailability(v); refreshDriver(); } catch { setOnline(!v); }
+  };
+
   const verified = profile?.status === "verified";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScreenHeader title="Available Jobs" subtitle={`${profile?.badge || ""} driver`} variant="driver" />
+      <ScreenHeader title="Available Jobs" subtitle={`${profile?.badge || ""} driver`} variant="driver"
+        right={<NotificationBell href="/(driver)/notifications" light />} />
+      {verified && (
+        <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
+          <Card flat>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+              <View style={[styles.statusDot, { backgroundColor: online ? colors.success : colors.textMuted }]} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.onlineTitle}>{online ? "You're online" : "You're offline"}</Text>
+                <Text style={styles.onlineSub}>{online ? "Receiving new jobs & customer messages" : "Jobs feed paused until you go online"}</Text>
+              </View>
+              <Switch value={online} onValueChange={toggleOnline} trackColor={{ true: colors.success }} testID="availability-toggle" />
+            </View>
+          </Card>
+        </View>
+      )}
       {!verified ? (
         <View style={{ padding: spacing.lg }}>
           <Card>
@@ -39,6 +61,10 @@ export default function DriverJobs() {
         </View>
       ) : jobs === null ? (
         <Loader />
+      ) : !online ? (
+        <View style={{ padding: spacing.lg }}>
+          <EmptyState icon="moon-outline" title="You're offline" subtitle="Flip the switch above to go online and see open jobs you can bid on." />
+        </View>
       ) : (
         <ScrollView
           contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxxl }}
@@ -71,6 +97,9 @@ export default function DriverJobs() {
 }
 
 const styles = StyleSheet.create({
+  statusDot: { width: 10, height: 10, borderRadius: 5 },
+  onlineTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
+  onlineSub: { fontFamily: fonts.regular, fontSize: 11, color: colors.textSecondary, marginTop: 1 },
   pendTitle: { fontFamily: fonts.heading, fontSize: 17, color: colors.text },
   pendText: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, textAlign: "center", lineHeight: 19, marginBottom: spacing.sm },
   title: { fontFamily: fonts.heading, fontSize: 16, color: colors.text },

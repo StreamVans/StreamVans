@@ -28,12 +28,14 @@ from emailer import (
     send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,
     send_job_status_update, send_payout_due_admin, send_job_cancelled_driver,
     send_customer_access_link, send_dispute_admin,
+    send_booking_reminder, send_job_reminder,
 )
 from fastapi.responses import Response, RedirectResponse
 
 import asyncio
 import gcal
 from auth import hash_password, verify_password, create_driver_token, decode_driver_token
+from push import push_router, send_push
 from connect import (
     create_express_account, create_account_link, create_login_link, get_account_status,
     create_transfer, get_session_payment_intent, refund_payment_intent,
@@ -1498,6 +1500,9 @@ async def submit_bid(job_id: str, data: BidInput, driver: dict = Depends(get_cur
         send_new_bid(background_tasks_email, _manage_url(job), driver_card(driver), round(data.amount, 2))
     except Exception as e:  # noqa: BLE001
         logger.warning("new-bid email skipped: %s", e)
+    await notify(job.get("customerEmail"), "New bid on your job",
+                 f"{driver.get('name')} bid £{round(data.amount, 2):g} on your {job.get('jobType', 'job')}.",
+                 "bid", job_id, url=f"/(customer)/job/{job_id}?token={job.get('customerToken', '')}")
     return {"ok": True, "id": bid_id, "updated": bool(existing)}
 
 
@@ -1543,6 +1548,11 @@ async def driver_update_status(job_id: str, data: JobStatusInput, driver: dict =
     if cur not in ACTIVE_FLOW or ACTIVE_FLOW.index(new_status) <= ACTIVE_FLOW.index(cur):
         raise HTTPException(status_code=400, detail="That status change is not allowed from the current state.")
     await db.jobs.update_one({"id": job_id}, {"$set": {"status": new_status, "statusUpdatedAt": now_iso()}})
+    status_text = {"en_route": "Your driver is on the way 🚚", "loading": "Your driver has arrived and is loading",
+                   "delivered": "Delivered! Please confirm completion"}[new_status]
+    await notify(job.get("customerEmail"), status_text,
+                 f"{job.get('jobType', 'Job')} — status updated by your driver.",
+                 "status", job_id, url=f"/(customer)/job/{job_id}?token={job.get('customerToken', '')}")
     try:
         send_job_status_update(clean(job), _manage_url(job), new_status)
     except Exception as e:  # noqa: BLE001
@@ -1600,6 +1610,12 @@ async def _apply_payment_to_job(txn: dict) -> Optional[dict]:
     )
     job.update(update)
     asyncio.create_task(sync_job_calendar(job["id"]))
+    await notify(txn["driverId"], "You won the job! 🎉",
+                 f"{job.get('jobType', 'Job')} is booked and paid — £{earnings:g} held in escrow for you.",
+                 "won", job["id"], url="/(driver)/my-jobs")
+    await notify(job.get("customerEmail"), "Driver booked ✓",
+                 f"Payment received — your driver is confirmed for {job.get('jobType', 'your job')}.",
+                 "payment", job["id"], url=f"/(customer)/job/{job['id']}?token={job.get('customerToken', '')}")
     return job
 
 
@@ -1681,6 +1697,11 @@ async def confirm_complete(job_id: str, background_tasks: BackgroundTasks, token
                 send_payout_due_admin(clean(job), driver_card(driver) if driver else {})
             except Exception as e:  # noqa: BLE001
                 logger.warning("payout-due email skipped: %s", e)
+        paid_now = payout.get("payoutStatus") == "paid"
+        await notify(driver_id, "Job completed ✓",
+                     ("Your payout was sent to your Stripe account." if paid_now
+                      else "The customer confirmed completion — your payout is being processed."),
+                     "payout", job_id, url="/(driver)/earnings")
     return {"ok": True, "status": "completed", "payoutStatus": payout.get("payoutStatus")}
 
 
@@ -1857,6 +1878,170 @@ async def customer_my_orders(customer: dict = Depends(get_current_customer)):
     return {"email": email, "customer": customer_public(customer), "jobs": job_list, "bookings": booking_list}
 
 
+# ---------------- Account deletion (App Store 5.1.1(v)) ----------------
+@api_router.delete("/customers/me")
+async def delete_customer_account(customer: dict = Depends(get_current_customer)):
+    """Permanently delete the customer account. Personal data is removed;
+    historical business records are kept but anonymised."""
+    email = customer["email"]
+    active = await db.jobs.count_documents({
+        "customerEmail": email, "paymentStatus": "paid",
+        "status": {"$in": ["accepted", "en_route", "loading", "delivered"]},
+    })
+    if active:
+        raise HTTPException(status_code=400,
+                            detail="You have a paid job in progress. Complete or cancel it first, then delete your account.")
+    await db.jobs.update_many({"customerEmail": email, "status": "open"},
+                              {"$set": {"status": "cancelled", "cancelledAt": now_iso()}})
+    await db.jobs.update_many({"customerEmail": email},
+                              {"$set": {"customerName": "Deleted user", "customerEmail": "",
+                                        "customerPhone": "", "customerToken": ""}})
+    await db.bookings.update_many({"email": email},
+                                  {"$set": {"customerName": "Deleted user", "email": "", "phone": ""}})
+    await db.customers.delete_one({"id": customer["id"]})
+    logger.info("Customer account deleted: %s", customer["id"])
+    return {"ok": True, "deleted": True}
+
+
+@api_router.delete("/drivers/me")
+async def delete_driver_account(driver: dict = Depends(get_current_driver)):
+    """Permanently delete the driver account. Blocked while a booked job is in
+    progress (escrow protection); open bids are withdrawn."""
+    active = await db.jobs.count_documents({
+        "assignedDriverId": driver["id"],
+        "status": {"$in": ["accepted", "en_route", "loading", "delivered"]},
+    })
+    if active:
+        raise HTTPException(status_code=400,
+                            detail="You have an active booked job. Complete it first, then delete your account.")
+    open_bids = await db.bids.find({"driverId": driver["id"], "status": "submitted"}).to_list(500)
+    for b in open_bids:
+        await db.jobs.update_one({"id": b["jobId"], "bidCount": {"$gt": 0}}, {"$inc": {"bidCount": -1}})
+    await db.bids.delete_many({"driverId": driver["id"], "status": "submitted"})
+    await db.bids.update_many({"driverId": driver["id"]}, {"$set": {"driverName": "Deleted driver"}})
+    await db.drivers.delete_one({"id": driver["id"]})
+    logger.info("Driver account deleted: %s", driver["id"])
+    return {"ok": True, "deleted": True}
+
+
+# ---------------- Notifications centre + push ----------------
+async def notify(audience: str, title: str, body: str, kind: str = "info",
+                 job_id: Optional[str] = None, url: Optional[str] = None):
+    """Store an in-app notification and best-effort push.
+    audience = customer email OR driver id (matches the JWT `sub` claim)."""
+    if not audience:
+        return
+    await db.notifications.insert_one({
+        "id": f"NTF-{uuid.uuid4().hex[:10].upper()}", "audience": audience, "title": title,
+        "body": body[:300], "kind": kind, "jobId": job_id, "url": url, "read": False, "createdAt": now_iso(),
+    })
+    try:
+        data = {"title": title, "message": body[:180]}
+        if url:
+            data["action_url"] = url
+        await send_push([audience], data)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("push skipped (%s): %s", audience, e)
+
+
+def _audience_from_token(creds: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> str:
+    """Any authenticated user (customer email / driver id / staff email)."""
+    if not creds:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(creds.credentials, JWT_SECRET, algorithms=[JWT_ALGO])
+        return payload["sub"]
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+@api_router.get("/notifications")
+async def list_notifications(audience: str = Depends(_audience_from_token)):
+    items = await db.notifications.find({"audience": audience}, {"_id": 0}).sort("createdAt", -1).to_list(50)
+    unread = sum(1 for i in items if not i.get("read"))
+    return {"items": items, "unread": unread}
+
+
+@api_router.post("/notifications/read")
+async def mark_notifications_read(audience: str = Depends(_audience_from_token)):
+    await db.notifications.update_many({"audience": audience, "read": False}, {"$set": {"read": True}})
+    return {"ok": True}
+
+
+# ---------------- In-app chat (customer <-> assigned driver) ----------------
+class ChatInput(BaseModel):
+    text: str
+    token: Optional[str] = None
+
+
+async def _chat_viewer(job_id: str, token: Optional[str],
+                       creds: Optional[HTTPAuthorizationCredentials]) -> tuple:
+    """Returns (job, viewer) where viewer is 'customer' or 'driver'.
+    Chat unlocks once a driver is booked (paid escrow)."""
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if not job.get("assignedDriverId"):
+        raise HTTPException(status_code=400, detail="Chat opens once a driver is booked.")
+    if token and job.get("customerToken") and token == job.get("customerToken"):
+        return job, "customer"
+    if creds:
+        try:
+            payload = decode_driver_token(creds.credentials)
+            if payload["sub"] == job["assignedDriverId"]:
+                return job, "driver"
+        except jwt.PyJWTError:
+            pass
+    raise HTTPException(status_code=403, detail="You don't have access to this chat.")
+
+
+@api_router.get("/jobs/{job_id}/chat")
+async def get_chat(job_id: str, token: Optional[str] = Query(None),
+                   creds: Optional[HTTPAuthorizationCredentials] = Depends(security)):
+    job, viewer = await _chat_viewer(job_id, token, creds)
+    msgs = await db.messages.find({"jobId": job_id}, {"_id": 0}).sort("createdAt", 1).to_list(500)
+    await db.messages.update_many({"jobId": job_id, "sender": {"$ne": viewer}, "read": False},
+                                  {"$set": {"read": True}})
+    if viewer == "customer":
+        drv = await db.drivers.find_one({"id": job["assignedDriverId"]})
+        partner = (drv or {}).get("name", "Your driver")
+    else:
+        partner = job.get("customerName") or "Customer"
+    return {"viewer": viewer, "partnerName": partner, "jobType": job.get("jobType"), "messages": msgs}
+
+
+@api_router.post("/jobs/{job_id}/chat")
+async def post_chat(job_id: str, data: ChatInput,
+                    creds: Optional[HTTPAuthorizationCredentials] = Depends(security)):
+    job, viewer = await _chat_viewer(job_id, data.token, creds)
+    text = (data.text or "").strip()[:1000]
+    if not text:
+        raise HTTPException(status_code=400, detail="Message can't be empty")
+    msg = {"id": f"MSG-{uuid.uuid4().hex[:10].upper()}", "jobId": job_id, "sender": viewer,
+           "text": text, "read": False, "createdAt": now_iso()}
+    await db.messages.insert_one(msg)
+    if viewer == "customer":
+        await notify(job["assignedDriverId"], f"Message from {job.get('customerName') or 'your customer'}",
+                     text, "chat", job_id, url=f"/(driver)/chat/{job_id}")
+    else:
+        drv = await db.drivers.find_one({"id": job["assignedDriverId"]})
+        await notify(job.get("customerEmail") or "", f"Message from {(drv or {}).get('name', 'your driver')}",
+                     text, "chat", job_id,
+                     url=f"/(customer)/chat/{job_id}?token={job.get('customerToken', '')}")
+    return clean(msg)
+
+
+# ---------------- Driver availability (online/offline) ----------------
+class AvailabilityInput(BaseModel):
+    online: bool
+
+
+@api_router.patch("/drivers/availability")
+async def set_availability(data: AvailabilityInput, driver: dict = Depends(get_current_driver)):
+    await db.drivers.update_one({"id": driver["id"]}, {"$set": {"online": data.online}})
+    return {"ok": True, "online": data.online}
+
+
 
 @api_router.post("/jobs/{job_id}/cancel")
 async def cancel_job(job_id: str, background_tasks: BackgroundTasks, token: str = Query(...)):
@@ -1946,6 +2131,12 @@ async def admin_set_driver_status(driver_id: str, data: DriverStatusInput, _: di
     )
     if not res.matched_count:
         raise HTTPException(status_code=404, detail="Driver not found")
+    if data.status == "verified":
+        await notify(driver_id, "You're verified! ✅", "Your driver account is approved — you can now bid on jobs.",
+                     "account", url="/(driver)")
+    elif data.status in ("rejected", "suspended"):
+        await notify(driver_id, "Account update", f"Your driver account status changed to {data.status}. {data.note or ''}".strip(),
+                     "account", url="/(driver)/account")
     return {"ok": True, "status": data.status}
 
 
@@ -2059,6 +2250,9 @@ async def admin_mark_payout(job_id: str, _: dict = Depends(require_staff)):
         except Exception as e:  # noqa: BLE001
             logger.error("Admin payout transfer failed for job %s: %s", job_id, e)
     await db.jobs.update_one({"id": job_id}, {"$set": update})
+    await notify(job.get("assignedDriverId"), "Payout released 💸",
+                 f"£{earnings:g} for {job.get('jobType', 'your job')} has been released.",
+                 "payout", job_id, url="/(driver)/earnings")
     return {"ok": True, "payoutStatus": "paid", "method": update["payoutMethod"]}
 
 
@@ -2171,7 +2365,31 @@ async def admin_reporting(_: dict = Depends(require_staff)):
     }
 
 
+@api_router.get("/admin/stripe-status")
+async def admin_stripe_status(staff=Depends(require_staff)):
+    """Live-readiness panel: shows which Stripe mode the backend runs in and
+    validates the key — the safe preflight before switching to live payments."""
+    import stripe as _stripe
+    key = os.environ.get("STRIPE_SECRET_KEY") or STRIPE_API_KEY
+    out: Dict[str, Any] = {"mode": "live" if key.startswith("sk_live") else "test",
+                           "keyValid": False, "chargesEnabled": False,
+                           "payoutsEnabled": False, "accountName": None}
+    try:
+        acct = await asyncio.to_thread(_stripe.Account.retrieve)
+        profile = acct.get("business_profile") or {}
+        out.update({
+            "keyValid": True,
+            "chargesEnabled": bool(acct.get("charges_enabled")),
+            "payoutsEnabled": bool(acct.get("payouts_enabled")),
+            "accountName": profile.get("name") or acct.get("email") or acct.get("id"),
+        })
+    except Exception as e:  # noqa: BLE001
+        out["error"] = str(e)[:180]
+    return out
+
+
 app.include_router(api_router)
+app.include_router(push_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -2368,6 +2586,46 @@ async def seed_review_account():
         logger.warning(f"Review-account seed skipped: {e}")
 
 
+# ================= DAY-BEFORE BOOKING REMINDERS =================
+async def _send_day_before_reminders():
+    """Email customers whose confirmed booking / booked job is tomorrow.
+    Idempotent: each record is atomically claimed via reminderSent."""
+    tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
+    async for b in db.bookings.find({"date": tomorrow, "reminderSent": {"$ne": True},
+                                     "status": {"$nin": ["Cancelled", "Completed"]}}):
+        claimed = await db.bookings.update_one(
+            {"id": b["id"], "reminderSent": {"$ne": True}},
+            {"$set": {"reminderSent": True, "reminderSentAt": now_iso()}})
+        if claimed.modified_count != 1 or not b.get("email"):
+            continue
+        try:
+            await asyncio.to_thread(send_booking_reminder, clean(b))
+            logger.info("Booking reminder sent: %s", b["id"])
+        except Exception as e:  # noqa: BLE001
+            logger.warning("booking reminder failed %s: %s", b["id"], e)
+    async for j in db.jobs.find({"date": tomorrow, "reminderSent": {"$ne": True},
+                                 "status": {"$in": ["accepted", "en_route"]}}):
+        claimed = await db.jobs.update_one(
+            {"id": j["id"], "reminderSent": {"$ne": True}},
+            {"$set": {"reminderSent": True, "reminderSentAt": now_iso()}})
+        if claimed.modified_count != 1 or not j.get("customerEmail"):
+            continue
+        try:
+            await asyncio.to_thread(send_job_reminder, clean(j), _manage_url(j))
+            logger.info("Job reminder sent: %s", j["id"])
+        except Exception as e:  # noqa: BLE001
+            logger.warning("job reminder failed %s: %s", j["id"], e)
+
+
+async def _reminder_loop():
+    while True:
+        try:
+            await _send_day_before_reminders()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("reminder loop error: %s", e)
+        await asyncio.sleep(3600)  # hourly
+
+
 @app.on_event("startup")
 async def on_startup():
     try:
@@ -2384,6 +2642,7 @@ async def on_startup():
         await db.jobs.create_index("status")
         await seed()
         await seed_review_account()
+        asyncio.create_task(_reminder_loop())
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Index creation skipped: {e}")
 

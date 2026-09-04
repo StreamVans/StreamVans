@@ -202,7 +202,7 @@ export default function Book() {
             </Card>
 
             <View style={{ height: spacing.lg }} />
-            <Button title="Create booking" icon="checkmark-circle" onPress={submit} loading={submitting} disabled={!allPolicies} testID="create-booking" />
+            <Button title="Create booking" icon="checkmark-circle" variant="success" onPress={submit} loading={submitting} disabled={!allPolicies} testID="create-booking" />
           </>
         )}
       </ScrollView>

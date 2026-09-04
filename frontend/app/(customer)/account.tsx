@@ -5,7 +5,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Button, Card, Divider, ListRow } from "@/src/components/ui";
 import { ContactRow } from "@/src/components/WhatsAppBar";
+import { DeleteAccountCard } from "@/src/components/DeleteAccountCard";
 import { useAuth } from "@/src/context/AuthContext";
+import { deleteCustomerAccount } from "@/src/api/client";
 import { LEGAL } from "@/src/constants/legal";
 import { COMPANY } from "@/src/constants/company";
 import { colors, fonts, spacing } from "@/src/theme/theme";
@@ -34,6 +36,13 @@ export default function CustomerAccount() {
         </Card>
 
         <Card>
+          <Text style={styles.sectionTitle}>Support</Text>
+          <ListRow icon="help-circle" title="Help & Support" onPress={() => router.push("/(customer)/support")} />
+          <Divider />
+          <ListRow icon="notifications" title="Notifications" onPress={() => router.push("/(customer)/notifications")} />
+        </Card>
+
+        <Card>
           <Text style={styles.sectionTitle}>Legal</Text>
           {LEGAL.map((l, i) => (
             <View key={l.slug}>
@@ -52,6 +61,8 @@ export default function CustomerAccount() {
         </Card>
 
         <Button title="Sign out" variant="outline" icon="log-out" onPress={async () => { await signOut(); router.replace("/(auth)/welcome"); }} testID="signout" />
+
+        <DeleteAccountCard onDelete={deleteCustomerAccount} />
       </ScrollView>
     </View>
   );

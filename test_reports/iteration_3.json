@@ -1,0 +1,79 @@
+{
+  "summary": "Iteration 3 — testing of the 4 new features added on top of the 54/54-passing Stripe-escrow build. Backend: 11/11 PASS in the new test file /app/backend/tests/test_new_features.py — DELETE /api/customers/me (delete + re-login 401 + job anonymisation), DELETE /api/drivers/me (bid withdrawn, bidCount decremented, 400 blocked on review driver with active JOB-REVIEW002 without deleting the demo account), GET /api/admin/stripe-status (mode=test, keyValid=true, chargesEnabled/payoutsEnabled/accountName populated, 401 without token), POST /api/jobs/{id}/location (assigned driver posts driverLocation, customer /manage view shows lat/lng/at, 404 for non-assigned driver, 401 without token), and _send_day_before_reminders (booking dated tomorrow flips reminderSent=true with reminderSentAt; 2nd invocation is idempotent — reminderSentAt unchanged; test booking cleaned up regardless of failures). Frontend on 390x844: (1) Customer Account tab shows the Delete account card with the correct two-step confirm — 'Delete my account' -> 'Yes, permanently delete' + 'Keep my account' — and 'Keep my account' properly reverts (SAFE, review account preserved); (2) Driver Account tab has the same delete card (SAFE, not confirmed); (3) Driver My Jobs shows JOB-REVIEW002 in En Route state with a visible 'Share live location' switch (testID share-location-JOB-REVIEW002) rendered because backend status is en_route; (4) Admin dashboard 'Payments (Stripe)' section renders with TEST MODE badge, API key: Valid, Charges/Payouts flags and the go-live instruction note. HOWEVER — one HIGH-priority bug: the Customer job live-tracking screen /(customer)/job/JOB-REVIEW002?token=reviewtoken0002 throws a React 'Maximum update depth exceeded' infinite render loop, which prevents the 'Live tracking' section and the DriverMap.web fallback ('Driver is sharing live location' + 'Open live map' button) from ever rendering. Root cause is the useFocusEffect+useEffect pair at /app/frontend/app/(customer)/job/[id].tsx:35 & :39 — the tracking interval re-fires load() -> setJob(...) which mutates the `job?.status`-derived `tracking` flag reference on each render, forcing useFocusEffect(useCallback([load]))'s callback identity to churn under expo-router web where the screen is 'always focused'. All the OTHER 3 features work end-to-end; this one is the sole UI regression blocking Apple-review demo of the customer live map fallback. Deprecated packages detected: none. SafeAreaView issues detected: none. React Native issues detected: 1 render-loop bug (customer job screen) + the two pre-existing shadow*/pointerEvents console warnings carried over from iteration_1/2.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "CustomerJob screen (/(customer)/job/[id].tsx)",
+        "issue": "Renders an infinite React update loop ('Maximum update depth exceeded') the moment the job.status is en_route/loading/delivered. Because the crash short-circuits render, the newly-added 'Live tracking' section and the DriverMap.web fallback ('Driver is sharing live location' / 'Open live map' / testID open-live-map) NEVER paint. On mobile/web the customer sees the red uncaught-error overlay instead of the tracking card. Reference: /app/frontend/app/(customer)/job/[id].tsx:31-43.",
+        "testID": "open-live-map (not reachable)",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Driver -> Share live location -> Customer live tracking",
+        "issue": "Backend chain is fine (POST /api/jobs/{id}/location writes driverLocation; GET /manage returns it — verified in backend tests). The break is purely on the customer render path — the [id].tsx screen crashes with 'Maximum update depth exceeded' when status ∈ (en_route, loading, delivered), so the DriverMap.web fallback never mounts.",
+        "affected_testIDs": ["open-live-map"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Customer Account",
+        "issues": ["Delete account card is correctly styled (error-red title, outline destructive button), two-step confirm is inline (works on web where Alert.alert is a no-op), and 'Keep my account' returns to the pre-confirm state — Apple 5.1.1(v) compliant."]
+      },
+      {
+        "screen": "Admin Dashboard - Payments (Stripe)",
+        "issues": ["TEST MODE badge + 'API key: Valid ✓' + charges/payouts rows + go-live instruction note all render. Cleanly wired to GET /api/admin/stripe-status."]
+      },
+      {
+        "screen": "Driver My Jobs",
+        "issues": ["JOB-REVIEW002 En Route card correctly gates the 'Share live location' switch on status==en_route. Copy is clear ('Lets the customer follow your van on a map during this job.')."]
+      }
+    ],
+    "react_native_issues": [
+      {
+        "component": "CustomerJob (/(customer)/job/[id].tsx)",
+        "issue": "Infinite render loop from the pattern `useFocusEffect(useCallback(() => load(), [load]))` combined with `useEffect(..., [tracking, load])` under expo-router web where the screen is treated as continuously focused. Move the polling into a single `useEffect([id, token, tracking])` with a local `manageJob(id, token).then(setJob)` call, or wrap `load` in a `useRef` so its identity is stable across renders. Reference: /app/frontend/app/(customer)/job/[id].tsx:31-43."
+      },
+      {
+        "component": "global (StyleSheet shadow*)",
+        "issue": "Pre-existing (from iteration_1/2) console warning: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' Non-blocking. Reference: any StyleSheet.create using shadowColor/Offset/Opacity/Radius."
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_new_features.py",
+    "/app/test_reports/pytest/new_features.xml"
+  ],
+  "action_items": [
+    "HIGH: Fix the infinite render loop in /app/frontend/app/(customer)/job/[id].tsx — this is blocking the customer live-tracking demo for the Apple reviewer. Simplest fix: replace the useFocusEffect+useEffect pair with a single useEffect keyed on [id, token, job?.status] that does the initial fetch AND (when status ∈ en_route/loading/delivered) starts a 12s interval; drop useFocusEffect entirely, or memoise `load` via useRef so its identity is stable across every render.",
+    "Optional cleanup (carried from iteration_2): migrate shadow* styles to boxShadow and pointerEvents prop -> style.pointerEvents (non-blocking warnings).",
+    "Optional cleanup (carried from iteration_2): remove unused emergentintegrations import block at /app/backend/server.py:26-28 if none of the four symbols are referenced anywhere in server.py."
+  ],
+  "critical_code_review_comments": [
+    "server.py delete_customer_account correctly blocks deletion when a paid job is in an active status, then cancels open jobs and anonymises historical records — Apple 5.1.1(v) compliant. Bookings are anonymised in-place instead of hard-deleted (business records preserved).",
+    "server.py delete_driver_account correctly guards on assignedDriverId + escrow-active status ('accepted','en_route','loading','delivered') before allowing delete, and atomically decrements job.bidCount when it withdraws each open bid — verified end-to-end in test_delete_throwaway_driver_withdraws_bid.",
+    "server.py _send_day_before_reminders is idempotent via a filtered update ({reminderSent:{$ne:True}}) + modified_count==1 gate — a race-safe claim-then-send pattern. Verified: 2nd invocation does NOT re-flip reminderSentAt.",
+    "server.py admin_stripe_status is a safe preflight: catches Stripe SDK errors, defaults keyValid=false + error string, never 500s.",
+    "server.py POST /api/jobs/{id}/location correctly requires assigned-driver ownership (404 for wrong driver) and rejects statuses outside active flow (400).",
+    "DeleteAccountCard.tsx uses an inline two-step confirm rather than Alert.alert — the ONLY correct approach for web preview + Apple review (Alert.alert is a no-op on web).",
+    "server.py is now ~2500 lines — still past the 700-line 'split into modules' review guideline. Suggest splitting into routers/{auth,customer,driver,admin,payments,marketplace,reminders}.py.",
+    "CustomerJob (/(customer)/job/[id].tsx) — needs the useEffect refactor described above; the pattern is a footgun with expo-router useFocusEffect on web."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_new_features.py (new; 11 tests covering the 4 iteration-3 features)"
+  ],
+  "success_rate": {
+    "backend": "100% (11/11 new-feature tests) + 54/54 carried from iteration_2 (not re-run this iteration, in-scope only was the 4 new features)",
+    "frontend": "3/4 features pass end-to-end (customer delete card ✓, driver delete card + share-location toggle visible ✓, admin Stripe panel ✓). 1 feature fails: customer live-tracking card is hidden behind an infinite render loop crash."
+  },
+  "seed_data_creation": "Backend tests create a throwaway customer + throwaway driver (both auto-delete themselves as part of the test), and one throwaway `TEST-REM-*` booking dated tomorrow which is deleted in the fixture's finally block. No production/demo data mutated. Note: the location test set driverLocation on JOB-REVIEW002 and (if it was 'accepted') advanced it to 'en_route' — this is explicitly allowed by the review request and does not advance the review job beyond en_route.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: `pytest /app/backend/tests/test_new_features.py -v` — 11 tests, ~7s. Uses EXPO_PUBLIC_BACKEND_URL from /app/frontend/.env. To retest the customer live-tracking card once the main agent fixes the infinite loop in /(customer)/job/[id].tsx, navigate directly to https://streamvans-platform.preview.emergentagent.com/(customer)/job/JOB-REVIEW002?token=reviewtoken0002 after logging into the customer portal with review@streamvans.com; the page should render a 'Live tracking' SectionTitle followed by the DriverMap.web fallback showing '51.5074, -0.1278', an 'Open live map' button (testID open-live-map), and no 'Maximum update depth exceeded' overlay. The driverLocation is already persisted on JOB-REVIEW002 from this iteration's backend test (verified via curl /api/jobs/JOB-REVIEW002/manage).",
+  "rca_of_issue": "CustomerJob screen infinite loop RCA: /app/frontend/app/(customer)/job/[id].tsx lines 31-43 declare `const load = useCallback(() => manageJob(id, token).then(setJob).catch(...), [id, token])`, then subscribe to it via BOTH `useFocusEffect(useCallback(() => { load(); }, [load]))` (line 35) and `useEffect(() => { if (!tracking) return; const t = setInterval(load, 12000); return () => clearInterval(t); }, [tracking, load])` (lines 39-43). On expo-router web the screen is treated as continuously in-focus, so useFocusEffect's inner callback re-runs on every render — each run calls `load()` which resolves and calls `setJob(newObj)`, which changes `job?.status`, which changes `tracking` (line 38), which invalidates the 2nd useEffect's deps and re-invokes it, and the toast/setState churn in between renders exceeds React's max nested update depth. FIX: replace both hooks with a single `useEffect(() => { let alive = true; const run = () => manageJob(id!, token!).then(j => alive && setJob(j)).catch(e => alive && toast.show(e.message,'error')); run(); const active = ['en_route','loading','delivered'].includes(job?.status); if (!active) return () => { alive = false; }; const t = setInterval(run, 12000); return () => { alive = false; clearInterval(t); }; }, [id, token, job?.status])`. That eliminates the callback-identity dependency chain."
+}
