@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, Chip, EmptyState, Field, Input, SectionTitle } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
+import { AddressPicker } from "@/src/components/SavedAddresses";
 import { useAuth } from "@/src/context/AuthContext";
 import { myOrders, postJob, uploadJobPhotoBase64 } from "@/src/api/client";
 import { pickImage } from "@/src/utils/pickImage";
@@ -76,8 +77,14 @@ export default function Marketplace() {
         <SectionTitle title="Post a new job" />
         <Card>
           <Field label="What do you need moving?"><Input value={f.jobType} onChangeText={set("jobType")} placeholder="e.g. House removal, sofa delivery" leftIcon="cube" testID="job-type" /></Field>
-          <Field label="Pickup address"><Input value={f.pickupFull} onChangeText={set("pickupFull")} placeholder="12 Oak Lane, Dundee DD1 2AB" leftIcon="location" /></Field>
-          <Field label="Drop-off address"><Input value={f.deliveryFull} onChangeText={set("deliveryFull")} placeholder="48 Elm Road, Edinburgh EH1 4DY" leftIcon="flag" /></Field>
+          <Field label="Pickup address">
+            <Input value={f.pickupFull} onChangeText={set("pickupFull")} placeholder="12 Oak Lane, Dundee DD1 2AB" leftIcon="location" />
+          </Field>
+          <AddressPicker onPick={(a) => setF((prev: any) => ({ ...prev, pickupFull: a }))} testID="pick-pickup" />
+          <Field label="Drop-off address">
+            <Input value={f.deliveryFull} onChangeText={set("deliveryFull")} placeholder="48 Elm Road, Edinburgh EH1 4DY" leftIcon="flag" />
+          </Field>
+          <AddressPicker onPick={(a) => setF((prev: any) => ({ ...prev, deliveryFull: a }))} testID="pick-dropoff" />
           <Field label="Preferred date">
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: 2 }}>
               {DAYS.map((d) => <Chip key={d.iso} label={`${d.weekday} ${d.day}`} active={date === d.iso} onPress={() => setDate(d.iso)} />)}

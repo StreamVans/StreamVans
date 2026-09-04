@@ -6,6 +6,7 @@ import { ScreenHeader } from "@/src/components/Header";
 import { Button, Card, Divider, ListRow } from "@/src/components/ui";
 import { ContactRow } from "@/src/components/WhatsAppBar";
 import { DeleteAccountCard } from "@/src/components/DeleteAccountCard";
+import { SavedAddressesCard } from "@/src/components/SavedAddresses";
 import { useAuth } from "@/src/context/AuthContext";
 import { deleteCustomerAccount } from "@/src/api/client";
 import { LEGAL } from "@/src/constants/legal";
@@ -34,6 +35,8 @@ export default function CustomerAccount() {
           <Text style={styles.sectionTitle}>Get in touch</Text>
           <ContactRow />
         </Card>
+
+        <SavedAddressesCard />
 
         <Card>
           <Text style={styles.sectionTitle}>Support</Text>

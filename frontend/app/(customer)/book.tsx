@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Button, Card, Chip, Field, Input, Loader, SectionTitle, Segmented, Stepper } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
+import { AddressPicker } from "@/src/components/SavedAddresses";
 import { useAuth } from "@/src/context/AuthContext";
 import { createBooking, getConfig, getQuote } from "@/src/api/client";
 import { gbp, nextDays } from "@/src/utils/format";
@@ -176,7 +177,9 @@ export default function Book() {
             <View style={{ height: spacing.lg }} />
             <SectionTitle title="5. Locations & notes" />
             <Field label="Pickup"><Input value={pickup} onChangeText={setPickup} placeholder="Pickup address / postcode" leftIcon="location" /></Field>
+            <AddressPicker onPick={setPickup} testID="pick-pickup" />
             <Field label="Drop-off"><Input value={dropoff} onChangeText={setDropoff} placeholder="Drop-off address / postcode" leftIcon="flag" /></Field>
+            <AddressPicker onPick={setDropoff} testID="pick-dropoff" />
             <Field label="Notes (optional)"><Input value={notes} onChangeText={setNotes} placeholder="Items, access details…" multiline style={{ height: 72, textAlignVertical: "top" }} /></Field>
 
             {quote && (

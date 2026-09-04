@@ -2042,6 +2042,36 @@ async def set_availability(data: AvailabilityInput, driver: dict = Depends(get_c
     return {"ok": True, "online": data.online}
 
 
+# ---------------- Saved addresses (customer) ----------------
+class AddressInput(BaseModel):
+    label: str
+    address: str
+
+
+@api_router.get("/customers/addresses")
+async def list_addresses(customer: dict = Depends(get_current_customer)):
+    return customer.get("savedAddresses", [])
+
+
+@api_router.post("/customers/addresses")
+async def add_address(data: AddressInput, customer: dict = Depends(get_current_customer)):
+    label = (data.label or "").strip()[:40] or "Address"
+    address = (data.address or "").strip()[:200]
+    if not address:
+        raise HTTPException(status_code=400, detail="Address can't be empty")
+    if len(customer.get("savedAddresses", [])) >= 10:
+        raise HTTPException(status_code=400, detail="You can save up to 10 addresses. Remove one first.")
+    entry = {"id": f"ADR-{uuid.uuid4().hex[:8].upper()}", "label": label, "address": address}
+    await db.customers.update_one({"id": customer["id"]}, {"$push": {"savedAddresses": entry}})
+    return entry
+
+
+@api_router.delete("/customers/addresses/{addr_id}")
+async def delete_address(addr_id: str, customer: dict = Depends(get_current_customer)):
+    await db.customers.update_one({"id": customer["id"]}, {"$pull": {"savedAddresses": {"id": addr_id}}})
+    return {"ok": True}
+
+
 
 @api_router.post("/jobs/{job_id}/cancel")
 async def cancel_job(job_id: str, background_tasks: BackgroundTasks, token: str = Query(...)):
@@ -2473,6 +2503,10 @@ async def seed_review_account():
         await db.customers.insert_one({
             "id": "CUS-REVIEW001", "name": "Apple Review", "email": REVIEW_EMAIL,
             "phone": "07700900100", "address": "1 Review Street, Dundee DD1 1AA",
+            "savedAddresses": [
+                {"id": "ADR-REVIEW01", "label": "Home", "address": "1 Review Street, Dundee DD1 1AA"},
+                {"id": "ADR-REVIEW02", "label": "Office", "address": "22 Castle Terrace, Edinburgh EH1 2EL"},
+            ],
             "password_hash": pwd, "createdAt": now,
         })
         await db.drivers.update_one(

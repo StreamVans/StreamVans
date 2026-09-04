@@ -138,3 +138,8 @@ User uploaded full spec docx (match streamvans.com look/feel + missing MVP featu
 6. Help & Support FAQ screens both portals (SupportContent) + Account links.
 7. Emergent managed push: backend/push.py (POST /api/register-push relay + send_push), EMERGENT_PUSH_KEY=placeholder in .env (deployer injects real key — NEVER edit), _layout.tsx module-scope handler + android channel + tap handlers + weekly denied-nudge, registerForPush on login (customer email / driver id as user_id), expo-notifications plugin in app.json. PENDING FROM USER: google-services.json (Firebase) → save as frontend/google-services.json + set expo.android.googleServicesFile. Push only works on real builds after deploy (not Expo Go).
 - Tests: /app/backend/tests/test_iter4_chat_notifs_push.py (13/13).
+
+## Update — June 2026 (Saved Addresses)
+- Backend: GET/POST/DELETE /api/customers/addresses (max 10, stored on customer doc as savedAddresses[]); review account seeded with Home + Office (also patched into dev DB).
+- Frontend: src/components/SavedAddresses.tsx — AddressPicker chips (quick-fill) under pickup/drop-off in Post-a-Job (marketplace.tsx) and Book flow (book.tsx); SavedAddressesCard manager on customer Account tab. Verified via curl + screenshot (chips fill fields).
+- STILL PENDING FROM USER: google-services.json for Android push; deployment via Publish button.

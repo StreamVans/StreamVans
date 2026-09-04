@@ -182,3 +182,10 @@ export const markNotificationsRead = () => api("/notifications/read", { method: 
 /* ------------------------- driver availability -------------------------- */
 export const setDriverAvailability = (online: boolean) =>
   api("/drivers/availability", { method: "PATCH", body: { online } });
+
+/* --------------------------- saved addresses ---------------------------- */
+export const getSavedAddresses = () => api("/customers/addresses");
+export const addSavedAddress = (label: string, address: string) =>
+  api("/customers/addresses", { method: "POST", body: { label, address } });
+export const deleteSavedAddress = (id: string) =>
+  api(`/customers/addresses/${id}`, { method: "DELETE" });
