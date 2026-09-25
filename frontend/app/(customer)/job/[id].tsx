@@ -33,13 +33,11 @@ export default function CustomerJob() {
     manageJob(id, token).then(setJob).catch((e) => toast.show(e.message, "error"));
   }, [id, token]);
 
-  // Initial fetch + 12s live-tracking refresh while the driver is on the move.
-  // (Single effect — useFocusEffect loops on web where the screen is always "focused".)
+  // Auto-refresh: 15s normally so new bids appear live, 8s during live tracking.
   const tracking = ["en_route", "loading", "delivered"].includes(job?.status);
   useEffect(() => {
     load();
-    if (!tracking) return;
-    const t = setInterval(load, 12000);
+    const t = setInterval(load, tracking ? 8000 : 15000);
     return () => clearInterval(t);
   }, [load, tracking]);
 

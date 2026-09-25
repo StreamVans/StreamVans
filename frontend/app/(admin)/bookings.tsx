@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
@@ -14,7 +14,7 @@ export default function AdminBookings() {
   const [busy, setBusy] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(() => { adminListBookings().then(setItems).catch(() => setItems([])); }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 15000);
 
   const setStatus = async (id: string, status: string) => {
     setBusy(id);

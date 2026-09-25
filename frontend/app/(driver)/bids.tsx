@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Card, EmptyState, Loader } from "@/src/components/ui";
@@ -12,7 +12,7 @@ export default function MyBids() {
   const [bids, setBids] = useState<any[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(() => { myBids().then(setBids).catch(() => setBids([])); }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 15000);
 
   if (bids === null) return <View style={{ flex: 1, backgroundColor: colors.bg }}><ScreenHeader title="My Bids" variant="driver" /><Loader /></View>;
 

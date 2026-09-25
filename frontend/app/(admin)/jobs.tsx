@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader } from "@/src/components/ui";
@@ -15,7 +15,7 @@ export default function AdminJobs() {
   const [busy, setBusy] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(() => { adminListJobs().then(setJobs).catch(() => setJobs([])); }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 15000);
 
   const complete = async (id: string) => {
     setBusy(id);

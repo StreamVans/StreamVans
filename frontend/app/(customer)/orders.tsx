@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Card, EmptyState, Loader, SectionTitle } from "@/src/components/ui";
@@ -15,7 +16,7 @@ export default function Orders() {
   const load = useCallback(() => {
     myOrders().then(setData).catch(() => setData({ jobs: [], bookings: [] }));
   }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 12000);
 
   if (!data) return <View style={{ flex: 1, backgroundColor: colors.bg }}><ScreenHeader title="My Orders" /><Loader /></View>;
 

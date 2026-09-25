@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader } from "@/src/components/ui";
@@ -24,7 +25,7 @@ export default function DriverMyJobs() {
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => { driverMyJobs().then(setJobs).catch(() => setJobs([])); }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 12000);
 
   const advance = async (jobId: string, status: string) => {
     setBusy(jobId);

@@ -1,17 +1,18 @@
-import React, { useCallback, useState } from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { getNotifications } from "@/src/api/client";
+import { usePolling } from "@/src/hooks/use-polling";
 import { colors, fonts } from "@/src/theme/theme";
 
-/** Bell icon with unread badge — refreshes whenever the host screen focuses. */
+/** Bell icon with unread badge — auto-refreshes every 15s while visible. */
 export function NotificationBell({ href, light }: { href: string; light?: boolean }) {
   const [unread, setUnread] = useState(0);
 
-  useFocusEffect(useCallback(() => {
+  usePolling(() => {
     getNotifications().then((d) => setUnread(d.unread || 0)).catch(() => {});
-  }, []));
+  }, 15000);
 
   return (
     <Pressable onPress={() => router.push(href as any)} hitSlop={8} style={[styles.btn, light && styles.btnLight]} testID="notification-bell">

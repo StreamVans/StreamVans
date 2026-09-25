@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader, Segmented } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
@@ -24,7 +24,7 @@ export default function AdminFinance() {
       setData({ payouts: p, refunds: r, disputes: d });
     } catch { /* ignore */ } finally { setLoading(false); }
   }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 20000);
 
   const releasePayout = async (id: string) => {
     setBusy(id);

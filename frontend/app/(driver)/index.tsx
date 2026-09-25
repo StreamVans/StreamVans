@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader } from "@/src/components/ui";
@@ -21,7 +22,7 @@ export default function DriverJobs() {
       .then((d) => { setJobs(d); setError(""); })
       .catch((e) => { setError(e.message || "Could not load jobs"); setJobs([]); });
   }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 12000);
 
   const toggleOnline = async (v: boolean) => {
     setOnline(v);

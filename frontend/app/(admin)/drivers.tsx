@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { Ionicons } from "@expo/vector-icons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader, Stars } from "@/src/components/ui";
@@ -15,7 +15,7 @@ export default function AdminDrivers() {
   const [busy, setBusy] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(() => { adminListDrivers().then(setDrivers).catch(() => setDrivers([])); }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 20000);
 
   const setStatus = async (id: string, status: string) => {
     setBusy(id);

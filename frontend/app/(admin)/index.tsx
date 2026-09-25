@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
+import { usePolling } from "@/src/hooks/use-polling";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Card, KPICard, Loader, SectionTitle } from "@/src/components/ui";
 import { useAuth } from "@/src/context/AuthContext";
@@ -17,7 +18,7 @@ export default function AdminDashboard() {
     adminReporting().then(setR).catch(() => setR(null));
     adminStripeStatus().then(setStripe).catch(() => setStripe(null));
   }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  usePolling(load, 15000);
 
   if (!r) return <View style={{ flex: 1, backgroundColor: colors.bg }}><ScreenHeader title="Dashboard" /><Loader /></View>;
 
