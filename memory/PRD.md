@@ -201,7 +201,8 @@ User supplied the "Mobile App Integration and Operations System Upgrade v2.0" sp
 - **Web fix**: `src/utils/confirm.ts` (window.confirm on web, Alert.alert native) used for all destructive admin confirms.
 - Tab bars: fontSize 10 / no item padding so 6–7 labels fit. Demo route RND-REVIEW001 reset to `driver_accepted` (shows load-scan → start flow for App Review).
 - Tests: `backend/tests/test_reactivation_shifts.py`, `test_courier_e2e.py`, `test_iter6_extras.py` all PASS; iteration_6/7 reports.
-Phase 1 remaining: none from the approved list. Phase 2 (not started): driver pay models/reconciliation, partner invoices/margins engine, route optimisation, staff MFA, advanced claims, business customer dashboards.
+Phase 1 remaining: none from the approved list. Phase 2 (not started): staff MFA, advanced claims, business customer dashboards.
+DROPPED BY USER (do not suggest or build): driver pay reconciliation, partner invoicing/margins engine, route optimisation.
 
 ## Update — June 2026 (Price Change Alerts — complete)
 - `website_sync.on_price_change` hook → `server.price_change_fanout(alert)`: push to every staff account (`staff:<email>` push ids — staff devices now register for push in AuthContext; `db.staff_logins` tracks who has signed in) + SMS/WhatsApp to the admin phone via Twilio (`kind=admin_price_change`, logged in Admin → Messages). Alert `url` is `/(admin)/alerts` (push tap deep-links there).
