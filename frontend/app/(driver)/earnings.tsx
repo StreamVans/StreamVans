@@ -2,7 +2,7 @@ import React, { useCallback, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, KPICard, SectionTitle } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";

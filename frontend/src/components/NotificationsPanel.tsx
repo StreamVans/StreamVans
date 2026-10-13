@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { Card, EmptyState, Loader } from "@/src/components/ui";
 import { getNotifications, markNotificationsRead } from "@/src/api/client";
 import { timeAgo } from "@/src/utils/format";

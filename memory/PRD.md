@@ -163,3 +163,14 @@ User uploaded full spec docx (match streamvans.com look/feel + missing MVP featu
 - Endpoints: GET /api/admin/website-sync (status/diff), POST /api/admin/website-sync/run (force). /api/config now serves synced tables + websiteSyncedAt.
 - UI: src/components/WebsiteSyncCard.tsx on Admin dashboard (IN SYNC / UNREACHABLE badge, last synced, interval, counts, last changes, "Sync now"). book.tsx uses pkg.mileLabel.
 - Verified: cache restore log, quote with synced tables, availability/check accepts Half Day slot, UI badge + Sync now; pytest 78/78 pass.
+
+## Update — June 2026 (Expo SDK 54 → 57 upgrade)
+- expo 57.0.28 / RN 0.86.3 / react 19.2.3 via `yarn expo install expo@^57` + `--fix`. expo-doctor 20/20, tsc clean.
+- @expo/vector-icons removed → `@react-native-vector-icons/ionicons` (34 files, default import; fonts load via expo-font automatically). Deleted src/hooks/use-icon-fonts.ts and its _layout usage.
+- app.json: removed newArchEnabled + android.edgeToEdgeEnabled (mandatory in SDK 56+).
+- SDK breaking fixes: expo-notifications handler now returns shouldShowBanner/shouldShowList; StyleSheet.absoluteFillObject (removed in RN 0.86) replaced in Sheet.tsx.
+- expo-constants kept as explicit dep (required peer of expo-router).
+- DISCOVERED (pending): live website has a full courier/parcel module (/api/courier/* ~120 endpoints: batches, manifest import, barcode scanning, rounds, driver deliver/fail POD, tracking) that this backend lacks. User wants parity "especially courier operation and scanning system".
+
+## Update — June 2026 (Push re-verified on SDK 57)
+- Emergent managed push already fully wired (push.py relay + send_push in notify(), registerForPush on login/app open, _layout handlers, expo-notifications plugin, google-services.json). Playbook re-check: added billing-refusal handling (insufficient_credits / integration_disabled / daily_limit_reached → log + no retry) and idempotency_key_in_progress retry (3×3s) to send_push. Local relay returns 500 "key missing" by design (placeholder key; deployer injects real key).

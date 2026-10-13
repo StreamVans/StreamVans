@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { usePolling } from "@/src/hooks/use-polling";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Card, EmptyState, Loader } from "@/src/components/ui";
 import { myBids } from "@/src/api/client";

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { Button, Card, Field, Input } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
 import { addSavedAddress, deleteSavedAddress, getSavedAddresses } from "@/src/api/client";

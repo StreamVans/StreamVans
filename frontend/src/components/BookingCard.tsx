@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { Card } from "@/src/components/ui";
 import { statusMeta, serviceLabel, gbp, formatDateShort, vehicleLabel } from "@/src/utils/format";
 import { colors, fonts, radius, spacing } from "@/src/theme/theme";

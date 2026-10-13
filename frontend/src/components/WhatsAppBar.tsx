@@ -1,6 +1,6 @@
 import React from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { COMPANY, WHATSAPP_MESSAGES } from "@/src/constants/company";
 import { colors, fonts, radius, spacing } from "@/src/theme/theme";
 

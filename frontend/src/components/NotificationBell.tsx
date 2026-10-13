@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { getNotifications } from "@/src/api/client";
 import { usePolling } from "@/src/hooks/use-polling";
 import { colors, fonts } from "@/src/theme/theme";

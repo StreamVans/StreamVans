@@ -11,7 +11,6 @@ import * as Notifications from "expo-notifications";
 import * as Linking from "expo-linking";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { AuthProvider } from "@/src/context/AuthContext";
 import { ToastProvider } from "@/src/components/Toast";
 
@@ -23,7 +22,8 @@ LogBox.ignoreAllLogs(true);
 if (Platform.OS !== "web") {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
-      shouldShowAlert: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
       shouldPlaySound: true,
       shouldSetBadge: false,
     }),
@@ -39,15 +39,11 @@ if (Platform.OS === "android") {
   });
 }
 
-// Keep the native splash visible from cold start until icon fonts register.
-// Required because @expo/vector-icons' componentDidMount fallback fires
-// Font.loadAsync against a broken vendor path if any <Icon> mounts before
-// the family is registered — which throws on Android Expo Go.
+// Keep the native splash visible from cold start until the brand fonts register.
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const router = useRouter();
-  const [iconsLoaded, iconError] = useIconFonts();
   const [fontsLoaded, fontError] = useFonts({
     "Inter-Regular": require("@/assets/fonts/Inter-Regular.ttf"),
     "Inter-Medium": require("@/assets/fonts/Inter-Medium.ttf"),
@@ -55,7 +51,7 @@ export default function RootLayout() {
     "Inter-Bold": require("@/assets/fonts/Inter-Bold.ttf"),
   });
 
-  const ready = (iconsLoaded || iconError) && (fontsLoaded || fontError);
+  const ready = fontsLoaded || fontError;
 
   useEffect(() => {
     if (ready) SplashScreen.hideAsync();

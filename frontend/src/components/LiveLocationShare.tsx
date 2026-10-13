@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Linking, Platform, StyleSheet, Switch, Text, View } from "react-native";
 import * as Location from "expo-location";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { Button } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
 import { sendDriverLocation } from "@/src/api/client";

@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, Chip, EmptyState, Field, Input, SectionTitle } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";

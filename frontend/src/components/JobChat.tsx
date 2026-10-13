@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { Loader } from "@/src/components/ui";
 import { getJobChat, sendJobChat } from "@/src/api/client";
 import { colors, fonts, radius, spacing } from "@/src/theme/theme";

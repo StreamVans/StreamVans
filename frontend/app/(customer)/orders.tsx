@@ -2,7 +2,7 @@ import React, { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { usePolling } from "@/src/hooks/use-polling";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Card, EmptyState, Loader, SectionTitle } from "@/src/components/ui";
 import { myOrders } from "@/src/api/client";

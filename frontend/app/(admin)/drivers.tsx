@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { usePolling } from "@/src/hooks/use-polling";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, EmptyState, Loader, Stars } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";

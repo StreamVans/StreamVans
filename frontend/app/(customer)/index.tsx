@@ -2,7 +2,7 @@ import React from "react";
 import { ImageBackground, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Card, Logo, SectionTitle } from "@/src/components/ui";
 import { ContactRow } from "@/src/components/WhatsAppBar";
