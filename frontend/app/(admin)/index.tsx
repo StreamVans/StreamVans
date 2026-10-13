@@ -5,7 +5,8 @@ import { usePolling } from "@/src/hooks/use-polling";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Card, KPICard, Loader, SectionTitle } from "@/src/components/ui";
 import { useAuth } from "@/src/context/AuthContext";
-import { adminReporting, adminStripeStatus } from "@/src/api/client";
+import { adminReporting, adminStripeStatus, adminWebsiteSync } from "@/src/api/client";
+import { WebsiteSyncCard, WebsiteSyncStatus } from "@/src/components/WebsiteSyncCard";
 import { gbp } from "@/src/utils/format";
 import { colors, fonts, spacing } from "@/src/theme/theme";
 
@@ -13,10 +14,12 @@ export default function AdminDashboard() {
   const { signOut } = useAuth();
   const [r, setR] = useState<any>(null);
   const [stripe, setStripe] = useState<any>(null);
+  const [sync, setSync] = useState<WebsiteSyncStatus | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const load = useCallback(() => {
     adminReporting().then(setR).catch(() => setR(null));
     adminStripeStatus().then(setStripe).catch(() => setStripe(null));
+    adminWebsiteSync().then(setSync).catch(() => setSync(null));
   }, []);
   usePolling(load, 15000);
 
@@ -59,6 +62,9 @@ export default function AdminDashboard() {
           <Row label="Completed" value={r.completedJobs} />
           <Row label="Cancelled" value={r.cancelledJobs} last />
         </Card>
+
+        <SectionTitle title="Website sync" />
+        <WebsiteSyncCard sync={sync} onSynced={setSync} />
 
         <SectionTitle title="Payments (Stripe)" />
         <Card>

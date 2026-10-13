@@ -7,6 +7,16 @@ backend and (B) point the website at it.
 
 ---
 
+## Automatic website sync (built in — nothing to do)
+
+The backend pulls `https://www.streamvans.com/api/config` every 5 minutes and applies
+the website's **services, packages, prices, vehicles, time slots and VAT** to the app's
+pricing engine, caching the result in Mongo. Quotes/bookings in the app therefore always
+match the website even before you redeploy. Status + "Sync now" live on the Admin
+dashboard ("Website sync" card). Env overrides: `WEBSITE_URL`, `WEBSITE_SYNC_INTERVAL_SEC`.
+
+---
+
 ## STEP 1 — Deploy (one click)
 
 1. Click the **Publish** button (top-right of the Emergent workspace).

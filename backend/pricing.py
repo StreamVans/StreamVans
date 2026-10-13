@@ -70,6 +70,29 @@ PACKAGES = {
 }
 
 
+def current_config() -> Dict[str, Any]:
+    """Snapshot of the live pricing tables (what /api/config returns)."""
+    return {"categories": list(CATEGORIES), "packages": {k: list(v) for k, v in PACKAGES.items()},
+            "resources": list(RESOURCES), "timeSlots": list(TIME_SLOTS), "vatRate": VAT_RATE}
+
+
+def apply_website_config(cfg: Dict[str, Any]) -> None:
+    """Replace the pricing tables with the live website's config.
+
+    Mutates the module-level containers IN PLACE so every `from pricing import ...`
+    reference (server.py) sees the new values without re-importing.
+    """
+    global VAT_RATE
+    CATEGORIES[:] = list(cfg["categories"])
+    PACKAGES.clear()
+    PACKAGES.update({k: list(v) for k, v in cfg["packages"].items()})
+    RESOURCES[:] = list(cfg["resources"])
+    TIME_SLOTS[:] = list(cfg["timeSlots"])
+    VAT_RATE = float(cfg["vatRate"])
+    for r in RESOURCES:
+        RESOURCE_CAPACITY.setdefault(r["id"], DEFAULT_CAPACITY)
+
+
 def find_package(category: str, package_id: str) -> Optional[Pkg]:
     for p in PACKAGES.get(category, []):
         if p["id"] == package_id:

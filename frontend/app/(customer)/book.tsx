@@ -147,7 +147,7 @@ export default function Book() {
                 <Field label={`Hours (min ${pkg.minHours})`}><Stepper value={fields.hours || pkg.minHours} min={pkg.minHours} onChange={(n) => setField("hours", n)} /></Field>
               )}
               {(pkg.type === "perMile" || pkg.type === "perMileDrops") && (
-                <Field label="Distance (miles)"><Input value={String(fields.miles ?? "")} onChangeText={(v) => setField("miles", v.replace(/[^0-9]/g, ""))} keyboardType="number-pad" placeholder="10" /></Field>
+                <Field label={pkg.mileLabel || "Distance (miles)"}><Input value={String(fields.miles ?? "")} onChangeText={(v) => setField("miles", v.replace(/[^0-9]/g, ""))} keyboardType="number-pad" placeholder="10" /></Field>
               )}
               {pkg.type === "perMileDrops" && (
                 <Field label="Extra drops"><Stepper value={fields.extraDrops || 0} min={0} onChange={(n) => setField("extraDrops", n)} /></Field>

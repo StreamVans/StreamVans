@@ -160,6 +160,8 @@ export const adminListBookings = () => api("/bookings");
 export const adminUpdateBookingStatus = (id: string, status: string) =>
   api(`/bookings/${id}/status`, { method: "PATCH", body: { status } });
 export const adminStripeStatus = () => api("/admin/stripe-status");
+export const adminWebsiteSync = () => api("/admin/website-sync");
+export const adminWebsiteSyncRun = () => api("/admin/website-sync/run", { method: "POST" });
 
 /* --------------------------- account deletion --------------------------- */
 export const deleteCustomerAccount = () => api("/customers/me", { method: "DELETE" });

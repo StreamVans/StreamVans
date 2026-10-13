@@ -156,3 +156,10 @@ User uploaded full spec docx (match streamvans.com look/feel + missing MVP featu
 - New hook src/hooks/use-polling.ts (usePolling(fn, ms)): fires on focus + every ms while screen focused AND app foregrounded; fn kept in ref (loop-safe on web).
 - Applied: customer orders (12s), driver feed (12s), driver my-jobs (12s), driver my-bids (15s), admin dashboard/bookings/jobs (15s), admin drivers/finance (20s), NotificationBell (15s). Customer job detail: always polls (15s, 8s during live tracking). Chat already 4s.
 - E2E verified: posted job via API while driver feed open → appeared automatically in ~15s without interaction (test job cleaned up after).
+
+## Update — June 2026 (Automatic website sync)
+- Found live drift: streamvans.com/api/config had a new "Half Day (up to 4 hours)" slot + `mileLabel` fields the app lacked.
+- New backend/website_sync.py: pulls {WEBSITE_URL|PUBLIC_BASE_URL}/api/config every WEBSITE_SYNC_INTERVAL_SEC (300) via httpx, validates, diffs, applies in-place to pricing tables (pricing.apply_website_config / current_config), caches in db.settings key `website_sync` (restored on startup). Website down ⇒ keeps last-known config, status=error.
+- Endpoints: GET /api/admin/website-sync (status/diff), POST /api/admin/website-sync/run (force). /api/config now serves synced tables + websiteSyncedAt.
+- UI: src/components/WebsiteSyncCard.tsx on Admin dashboard (IN SYNC / UNREACHABLE badge, last synced, interval, counts, last changes, "Sync now"). book.tsx uses pkg.mileLabel.
+- Verified: cache restore log, quote with synced tables, availability/check accepts Half Day slot, UI badge + Sync now; pytest 78/78 pass.

@@ -20,9 +20,10 @@ from datetime import datetime, timezone, timedelta
 import jwt
 
 from pricing import (
-    VAT_RATE, TIME_SLOTS, RESOURCES, CATEGORIES, PACKAGES,
-    find_package, compute_quote, slots_conflict, resource_capacity,
+    TIME_SLOTS, RESOURCES,
+    find_package, compute_quote, slots_conflict, resource_capacity, current_config,
 )
+import website_sync
 from emailer import (
     send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification,
     send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,
@@ -474,8 +475,9 @@ async def health():
 @api_router.get("/config")
 async def config():
     stripe_mode = "live" if STRIPE_API_KEY.startswith("sk_live") else "test"
-    return {"categories": CATEGORIES, "packages": PACKAGES, "resources": RESOURCES,
-            "timeSlots": TIME_SLOTS, "vatRate": VAT_RATE, "stripeMode": stripe_mode}
+    # Packages/prices/slots mirror the live website (see website_sync.py).
+    return {**current_config(), "stripeMode": stripe_mode,
+            "websiteSyncedAt": website_sync.state.get("lastSyncAt")}
 
 
 @api_router.post("/auth/staff/login")
@@ -2535,6 +2537,18 @@ async def admin_stripe_status(staff=Depends(require_staff)):
     return out
 
 
+@api_router.get("/admin/website-sync")
+async def admin_website_sync_status(staff=Depends(require_staff)):
+    """Is the app's pricing/services in sync with the live website? (auto-syncs every few minutes)"""
+    return website_sync.status()
+
+
+@api_router.post("/admin/website-sync/run")
+async def admin_website_sync_run(staff=Depends(require_staff)):
+    """Force an immediate pull of the website's packages, prices, vehicles and time slots."""
+    return await website_sync.run_sync(db)
+
+
 app.include_router(api_router)
 app.include_router(push_router)
 
@@ -2835,6 +2849,12 @@ async def on_startup():
         asyncio.create_task(_reminder_loop())
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Index creation skipped: {e}")
+    # Keep services/prices/time slots identical to the live website.
+    try:
+        await website_sync.load_cached(db)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Website config cache load skipped: {e}")
+    asyncio.create_task(website_sync.sync_loop(db))
 
 
 @app.on_event("shutdown")
