@@ -8,13 +8,15 @@ import { Card, Logo, SectionTitle } from "@/src/components/ui";
 import { ContactRow } from "@/src/components/WhatsAppBar";
 import { NotificationBell } from "@/src/components/NotificationBell";
 import { useAuth } from "@/src/context/AuthContext";
-import { COMPANY, HERO_IMAGE, SERVICES, HOW_IT_WORKS_CUSTOMER, TRUST_BADGES } from "@/src/constants/company";
+import { COMPANY, HERO_IMAGE, HOW_IT_WORKS_CUSTOMER, TRUST_BADGES } from "@/src/constants/company";
+import { useSiteContent } from "@/src/hooks/use-site-content";
 import { colors, fonts, fontSize, radius, spacing } from "@/src/theme/theme";
 
 export default function CustomerHome() {
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
   const firstName = (profile?.name || "there").split(" ")[0];
+  const { services: SERVICES } = useSiteContent(); // live copy from streamvans.com
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: spacing.xxxl }}>
@@ -60,7 +62,7 @@ export default function CustomerHome() {
       <View style={styles.section}>
         <SectionTitle title="Our services" />
         {SERVICES.map((s) => (
-          <Card key={s.key} flat style={{ marginBottom: spacing.sm }}>
+          <Card key={s.key} flat style={{ marginBottom: spacing.sm }} testID={`service-${s.key}`}>
             <View style={{ flexDirection: "row", gap: spacing.md, alignItems: "center" }}>
               <View style={styles.servIcon}><Ionicons name={s.icon as any} size={22} color={colors.brand} /></View>
               <View style={{ flex: 1 }}>

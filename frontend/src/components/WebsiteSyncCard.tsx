@@ -17,6 +17,8 @@ export type WebsiteSyncStatus = {
   packageCount: number;
   timeSlotCount: number;
   resourceCount: number;
+  unreadPriceAlerts?: number;
+  content?: { status: string; syncedAt: string | null; serviceCount: number; faqCount: number; areaCount: number; hiddenSections: string[] };
 };
 
 function ago(iso: string | null): string {
@@ -59,7 +61,8 @@ export function WebsiteSyncCard({ sync, onSynced }: { sync: WebsiteSyncStatus | 
       <Row label="Last synced" value={sync ? ago(sync.lastSyncAt) : "…"} />
       <Row label="Auto-sync" value={sync ? `every ${Math.round(sync.intervalSec / 60)} min` : "…"} />
       <Row label="Prices & packages" value={sync ? `${sync.packageCount} · from ${sync.pricingSource}` : "…"} />
-      <Row label="Vehicles · time slots" value={sync ? `${sync.resourceCount} · ${sync.timeSlotCount}` : "…"} last />
+      <Row label="Vehicles · time slots" value={sync ? `${sync.resourceCount} · ${sync.timeSlotCount}` : "…"} />
+      <Row label="Services · FAQs · areas" value={sync?.content ? `${sync.content.serviceCount} · ${sync.content.faqCount} · ${sync.content.areaCount}` : "…"} last />
       {err && sync?.error ? <Text style={styles.error}>{sync.error}</Text> : null}
       {sync?.lastChanges?.length ? (
         <View style={styles.changes}>
@@ -71,7 +74,7 @@ export function WebsiteSyncCard({ sync, onSynced }: { sync: WebsiteSyncStatus | 
         </View>
       ) : null}
       <Text style={styles.note}>
-        Services, packages, prices, vehicles and time slots are pulled from the live website automatically, so quotes in the app always match streamvans.com. Bookings, jobs and bids already share one database with the website.
+        Services, FAQs, areas, packages, prices, vehicles and time slots are pulled from the live website automatically, so the app always shows what streamvans.com shows. Sample/demo data is only visible to the review and demo logins — real users never see it.
       </Text>
       <Button title="Sync now" icon="refresh" variant="secondary" small full={false} loading={busy} onPress={syncNow} style={{ marginTop: spacing.md }} testID="website-sync-now" />
     </Card>

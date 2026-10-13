@@ -55,7 +55,9 @@ export async function api(path: string, opts: Opts = {}) {
   }
   if (!res.ok) {
     const msg = (data && (data.detail || data.message)) || `Request failed (${res.status})`;
-    throw new Error(typeof msg === "string" ? msg : "Request failed");
+    const err: any = new Error(typeof msg === "string" ? msg : "Request failed");
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -68,6 +70,7 @@ export const fileUrl = (fileId: string, token: string) =>
 
 /* ------------------------------- public ------------------------------- */
 export const getConfig = () => api("/config", { auth: false });
+export const getContent = () => api("/content", { auth: false });
 export const getQuote = (category: string, packageId: string, fields: any) =>
   api("/quote", { method: "POST", auth: false, body: { category, packageId, fields } });
 export const checkAvailability = (params: { category: string; resource: string; date: string; slot: string }) =>
@@ -162,6 +165,20 @@ export const adminUpdateBookingStatus = (id: string, status: string) =>
 export const adminStripeStatus = () => api("/admin/stripe-status");
 export const adminWebsiteSync = () => api("/admin/website-sync");
 export const adminWebsiteSyncRun = () => api("/admin/website-sync/run", { method: "POST" });
+export const adminAlerts = () => api("/admin/alerts");
+export const adminAlertRead = (id: string) => api(`/admin/alerts/${id}/read`, { method: "POST" });
+export const adminAlertSettings = () => api("/admin/alert-settings");
+export const adminAlertSettingsSave = (body: { phone: string; channel: string; smsEnabled: boolean; pushEnabled: boolean }) => api("/admin/alert-settings", { method: "PUT", body });
+export const adminAlertSettingsTest = () => api("/admin/alert-settings/test", { method: "POST" });
+export const adminReactivationCheck = (jobId: string) => api(`/admin/jobs/${jobId}/reactivation-check`);
+export const adminReactivateJob = (jobId: string, body: { date: string; note?: string; customerAuthorised: boolean }) => api(`/admin/jobs/${jobId}/reactivate`, { method: "POST", body });
+export const adminShifts = (date?: string) => api("/admin/shifts", { query: { date } });
+export const driverShift = () => api("/drivers/shift");
+export const driverCheckIn = () => api("/drivers/shift/check-in", { method: "POST" });
+export const driverCheckOut = () => api("/drivers/shift/check-out", { method: "POST" });
+export const adminMessages = (q: { status?: string; channel?: string; kind?: string; q?: string } = {}) => api("/admin/messages", { query: q });
+export const adminMessageTest = (to: string, body: string, channel: string) => api("/admin/messages/test", { method: "POST", body: { to, body, channel } });
+export const adminMessageResend = (id: string) => api(`/admin/messages/${id}/resend`, { method: "POST" });
 
 /* --------------------------- account deletion --------------------------- */
 export const deleteCustomerAccount = () => api("/customers/me", { method: "DELETE" });

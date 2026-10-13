@@ -46,7 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Register this device for push notifications, keyed to the app user id.
   useEffect(() => {
     if (!session?.profile) return;
-    const uid = session.role === "driver" ? session.profile.id : session.role === "customer" ? session.profile.email : null;
+    const uid = session.role === "driver" ? session.profile.id : session.role === "customer" ? session.profile.email : session.role === "staff" && session.profile.email ? `staff:${session.profile.email}` : null;
     if (uid) registerForPush(uid);
   }, [session?.role, session?.profile?.id, session?.profile?.email]);
 

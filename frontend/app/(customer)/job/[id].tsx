@@ -6,6 +6,7 @@ import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, Field, Input, Loader, SectionTitle, Stars } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
 import { DriverMap } from "@/src/components/DriverMap";
+import { DriverRatingLink, DriverReviewsSheet } from "@/src/components/courier/DriverReviewsSheet";
 import { acceptBid, cancelJob, confirmJobComplete, manageJob, raiseDispute, reviewJob } from "@/src/api/client";
 import { payWithStripe } from "@/src/utils/pay";
 import { gbp, jobStatusMeta, paymentMeta } from "@/src/utils/format";
@@ -27,6 +28,7 @@ export default function CustomerJob() {
   const [rating, setRating] = useState(5);
   const [reviewText, setReviewText] = useState("");
   const [disputeText, setDisputeText] = useState("");
+  const [reviewsFor, setReviewsFor] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!id || !token) return;
@@ -164,10 +166,7 @@ export default function CustomerJob() {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.dName}>{b.driver.name} {b.driver.featured ? "⭐" : ""}</Text>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                      <Stars rating={b.driver.rating} />
-                      <Text style={styles.dMeta}>{b.driver.rating || 0} ({b.driver.reviewCount || 0}) · {b.driver.badge}</Text>
-                    </View>
+                    <DriverRatingLink driver={b.driver} onPress={() => setReviewsFor(b.driver.id)} />
                   </View>
                   <Text style={styles.bidAmt}>{gbp(b.amount)}</Text>
                 </View>
@@ -220,6 +219,7 @@ export default function CustomerJob() {
           <Button title="Cancel job" variant="danger" icon="close-circle" onPress={onCancel} loading={busy} style={{ marginTop: spacing.lg }} testID="cancel-job" />
         )}
       </ScrollView>
+      <DriverReviewsSheet driverId={reviewsFor} visible={!!reviewsFor} onClose={() => setReviewsFor(null)} />
     </View>
   );
 }

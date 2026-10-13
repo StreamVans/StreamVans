@@ -1,0 +1,45 @@
+{
+  "summary": "Iteration 5 — StreamVans demo/review scoping + /api/content website-sync + Expo SDK 57 smoke. Backend: 18/18 PASS in /app/backend/tests/test_iter5_demo_scoping.py (~2.9s). Real staff admin (admin@streamvans.com) sees ZERO rows matching ^(CUS|DRV|JOB|BID)-(DEMO|REVIEW) or ^SV-REVIEW and ZERO rows with customerEmail/email in {customer@,review@}streamvans.com across all 7 admin endpoints: /admin/jobs, /admin/drivers, /bookings, /admin/payouts, /admin/refunds, /admin/disputes, /admin/reporting. Review staff login (review@streamvans.com) correctly STILL sees JOB-REVIEW*, DRV-REVIEW/DRV-DEMO and SV-REVIEW bookings. Review driver /jobs/available includes both JOB-REVIEW001 and JOB-DEMO0001 (dates were correctly auto-rolled forward on seed). Brand-new real pending driver (TEST driver) correctly 403s on /jobs/available; after PATCH /admin/drivers/{id}/status→verified, /jobs/available returns ZERO demo rows (no JOB-DEMO*/JOB-REVIEW*/customer@ emails). New-row tagging verified end-to-end: a job created by the review customer via POST /api/jobs is HIDDEN from the real admin GET /admin/jobs and SHOWN to the review admin — so the auto-tagging works for freshly-created rows (demo=True propagated by email check). GET /api/content: services[] has exactly 6 items with the required slugs (removals, single-item, logistics, van-hire, driving-school, vehicle-transport) each carrying nav/tagline/intro/offerings[]/priceHint; faqs.default has >=5 items; faqs.byService keys cover all 6 slugs; areas has 20+ keys incl 'dundee'; syncedAt is non-null; hiddenSections is a (possibly empty) array. GET /api/config returns categories/packages/resources/timeSlots with 5 slots incl 'Half Day (up to 4 hours)'. GET /api/admin/website-sync returns {status:'ok', content.serviceCount:6}. Frontend on 390x844 mobile viewport (Expo web preview): welcome → role-customer → cust-email/password/submit flow signs the review customer in cleanly; customer Home shows 'Our services' with all 6 cards (service-removals '£35/hour', service-single-item '£35 per single item', service-logistics 'Business Logistics' 'From £1.30/mile or £295/day', service-van-hire '£74/day (Transit) • £101/day (Luton)', service-driving-school '£40/day (manual)', service-vehicle-transport '£1.40/mile'); live copy matches /api/content exactly. Help & Support (Account → Help & Support, route /(customer)/support): 7 FAQ group chips rendered (faq-group-general + the 6 service slugs); tapping faq-0 expands the answer; switching to faq-group-removals re-renders a different faq-0 question — all working. Staff login as REAL admin: Dashboard 'Website sync' card shows IN SYNC and the Services · FAQs · areas row renders; Jobs tab clean of JOB-REVIEW/JOB-DEMO/Apple Review/James Carter; Drivers tab clean of Apple Review/Mike Driver/DRV-REVIEW/DRV-DEMO. SDK 57 icon smoke: icons visibly render on welcome (back arrow), customer home (service icons, CTA icons), bottom tab bars (Home/Book/Marketplace/Orders/Account for customer; Dashboard/Jobs/Drivers/Bookings/Finance for admin), help & support (chevron, WhatsApp/Call/Email buttons) and the admin dashboard metric tiles. NO red error overlay or 'missing glyph' box observed on any screen. Deprecated packages detected: none. SafeAreaView issues detected: none.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customer Home", "issues": ["Live services (6) hydrate cleanly from /api/content with price hints — e.g. 'From £35/hour' on Removals, 'From £1.30/mile or £295/day' on Business Logistics. Icons render correctly post-SDK-57."]},
+      {"screen": "Customer Help & Support", "issues": ["Group chips (general + 6 service slugs) render as a horizontal ChipRow; tapping a chip re-renders the questions list; faq-0 expand works. Copy comes from /api/content.faqs."]},
+      {"screen": "Admin Dashboard", "issues": ["'Website sync' card shows IN SYNC indicator and 'Services · FAQs · areas' row. Jobs tab currently shows 2 'Deleted user' Marketplace Jobs (£200, Cancelled, 0 bids) — these are anonymised real jobs left over from prior-iteration delete tests (customer-account deletion anonymises jobs in-place), NOT demo/review leakage. Backend parametric assertions confirm no CUS/DRV/JOB/BID-(DEMO|REVIEW) ids and no customer@/review@ emails present."]}
+    ],
+    "react_native_issues": [
+      {"component": "global (StyleSheet shadow*)", "issue": "Pre-existing non-blocking console warning carried from iteration_1..4: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' No functional impact."},
+      {"component": "expo-notifications (web)", "issue": "Pre-existing non-blocking warning: '[expo-notifications] Listening to push token changes is not yet fully supported on web.' Already web-guarded by design."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter5_demo_scoping.py",
+    "/app/test_reports/pytest/iter5_results.xml"
+  ],
+  "action_items": [
+    "Optional (carried from previous iterations): migrate StyleSheet shadow* -> boxShadow and emergentintegrations unused import block in server.py — non-blocking.",
+    "Optional (carried): server.py now exceeds the 700-line review guideline; recommend router splitting (auth/customer/driver/admin/payments/marketplace/content/reminders)."
+  ],
+  "critical_code_review_comments": [
+    "Demo scoping works both directions: real admin & newly-verified real drivers correctly filter OUT demo=True rows; review admin & review driver correctly include them. Verified against 7 admin endpoints + /jobs/available.",
+    "New-row tagging on POST /api/jobs is email-driven: a review-customer-created job is correctly hidden from real admin and shown to review admin — demo=True propagated transparently (no client-side flag needed).",
+    "GET /api/content shape matches the frontend's useSiteContent() consumer: services[].slug maps 1:1 to card testIDs via s.key (slug) — so testID='service-<slug>' remains stable even as content syncs from streamvans.com.",
+    "/api/admin/website-sync returns status=ok + serviceCount=6 — correctly wired to the dashboard 'IN SYNC' indicator.",
+    "SupportContent.tsx groups fallback cleanly when fromWebsite is false (local FALLBACK_FAQS) and uses testID=`faq-group-${g.key}` + testID=`faq-${i}` — matches the review spec exactly.",
+    "Pending driver → 403 on /jobs/available and verified-new-driver → 0 demo rows: the gating is correct on both the auth-status check AND the demo-row filter."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter5_demo_scoping.py (new; 18 tests covering 7 admin endpoints + review-admin positive scoping + driver feed + pending/verified-new-driver + new-row tagging + /api/content + /api/config + /api/admin/website-sync)"
+  ],
+  "success_rate": {
+    "backend": "100% (18/18 in test_iter5_demo_scoping.py). Previously-run suites test_streamvans_api.py (54/54), test_new_features.py (11/11), test_iter4_chat_notifs_push.py (13/13), test_stripe_regression.py not re-run this iteration.",
+    "frontend": "100% of the requested review items — customer login + 6 service cards + 7 FAQ group chips + faq-0 expand + admin Jobs/Drivers clean of demo rows + Website Sync 'IN SYNC' card + SDK 57 icon smoke — all verified on 390x844."
+  },
+  "seed_data_creation": "Backend tests created ONE throwaway real driver (test_driver_<uuid>@streamvans-test.co.uk) which was promoted to verified via admin PATCH and then self-deleted via DELETE /api/drivers/me in the fixture teardown. Backend tests also created ONE throwaway job via POST /api/jobs under the review customer (purpose: verify auto-tagging) — this job remains in the review-admin view by design (no customer-side cancel endpoint used). No demo/review seeded accounts or seeded rows mutated.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: `pytest /app/backend/tests/test_iter5_demo_scoping.py -v` (~3s, 18 tests). Uses EXPO_PUBLIC_BACKEND_URL from /app/frontend/.env (test file loads it from the .env explicitly). Key testIDs verified this iteration: role-customer, role-staff, cust-email, cust-password, cust-submit, staff-email, staff-password, staff-submit, service-removals/single-item/logistics/van-hire/driving-school/vehicle-transport, faq-group-general + faq-group-<slug> for all 6 slugs, faq-0. Note on /api/jobs budget type: the Pydantic schema expects budget as a STRING (not number) — POST /api/jobs with `budget: 85` returns 422; use `budget: '85'`. Note on driver register email validation: emails ending in '.local' are rejected; use real-looking TLDs (we used @streamvans-test.co.uk).",
+  "rca_of_issue": "N/A — all tests pass; the demo-scoping fix is verified end-to-end across backend and the two frontend-facing surfaces (customer home + admin jobs/drivers)."
+}

@@ -29,7 +29,7 @@ from emailer import (
     send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,
     send_job_status_update, send_payout_due_admin, send_job_cancelled_driver,
     send_customer_access_link, send_dispute_admin,
-    send_booking_reminder, send_job_reminder,
+    send_booking_reminder, send_job_reminder, _send as send_plain_email,
 )
 from fastapi.responses import Response, RedirectResponse
 
@@ -38,6 +38,7 @@ import calendar
 import gcal
 from auth import hash_password, verify_password, create_driver_token, decode_driver_token
 from push import push_router, send_push
+import messaging
 from connect import (
     create_express_account, create_account_link, create_login_link, get_account_status,
     create_transfer, get_session_payment_intent, refund_payment_intent,
@@ -344,6 +345,27 @@ def clean(doc: dict) -> dict:
     return doc
 
 
+# ---------------- Sample / demo data scoping ----------------
+# Seeded demo + Apple-review rows are tagged demo=True. Real users never see
+# them (they don't exist on the website); demo/review logins see everything.
+DEMO_EMAILS = {"customer@streamvans.com", REVIEW_EMAIL}
+DEMO_ID_RE = re.compile(r"^(CUS|DRV|JOB|BID)-(DEMO|REVIEW)|^SV-REVIEW")
+NOT_DEMO = {"demo": {"$ne": True}}
+
+
+def staff_scope(staff: dict) -> dict:
+    """Mongo filter hiding demo rows unless the staff login is the review account."""
+    return {} if staff.get("sub") == REVIEW_EMAIL else dict(NOT_DEMO)
+
+
+def driver_scope(driver: dict) -> dict:
+    return {} if (driver.get("demo") or driver.get("email") in DEMO_EMAILS) else dict(NOT_DEMO)
+
+
+def is_demo_email(email: Optional[str]) -> bool:
+    return (email or "").lower() in DEMO_EMAILS
+
+
 def _conflict_count(slots, target: str) -> int:
     return sum(1 for s in slots if slots_conflict(s, target))
 
@@ -480,12 +502,23 @@ async def config():
             "websiteSyncedAt": website_sync.state.get("lastSyncAt")}
 
 
+@api_router.get("/content")
+async def site_content():
+    """Services, areas-covered copy, FAQs and CMS-hidden sections — pulled from the live website."""
+    return {"services": website_sync.CONTENT.get("services") or [],
+            "areas": website_sync.CONTENT.get("areas") or {},
+            "faqs": website_sync.CONTENT.get("faqs") or {"default": [], "byService": {}},
+            "hiddenSections": website_sync.CONTENT.get("hiddenSections") or [],
+            "syncedAt": website_sync.CONTENT.get("syncedAt")}
+
+
 @api_router.post("/auth/staff/login")
 async def staff_login(data: LoginInput):
     ok = (bool(STAFF_EMAIL) and bool(STAFF_PASSWORD)
           and data.email == STAFF_EMAIL and data.password == STAFF_PASSWORD) or (
         data.email == REVIEW_EMAIL and data.password == REVIEW_PASSWORD)
     if ok:
+        await db.staff_logins.update_one({"email": data.email}, {"$set": {"email": data.email, "lastLoginAt": now_iso()}}, upsert=True)
         return {"token": create_token(data.email), "email": data.email}
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
@@ -855,10 +888,13 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
         "paymentStatus": "unpaid",
         "status": "Awaiting Payment" if data.paymentChoice == "Pay online" else "Confirmed",
     }
+    if is_demo_email(str(data.email)):
+        booking["demo"] = True
     await db.bookings.insert_one(booking)
     background_tasks.add_task(send_booking_confirmation, dict(booking))
     background_tasks.add_task(send_admin_notification, clean(dict(booking)), "created")
     background_tasks.add_task(sync_booking_calendar, booking["id"])
+    background_tasks.add_task(messaging.send_message, booking.get("phone"), messaging.t_booking("received", booking), "booking_received", "auto", {"id": booking["id"], "type": "booking"})
     return clean(booking)
 
 
@@ -898,11 +934,11 @@ async def booking_started(data: BookingStartedInput, background_tasks: Backgroun
 
 
 @api_router.get("/bookings")
-async def list_bookings(_: dict = Depends(require_staff)):
+async def list_bookings(staff: dict = Depends(require_staff)):
     projection = {"_id": 0, "id": 1, "date": 1, "slot": 1, "package": 1,
                   "customerName": 1, "email": 1, "phone": 1, "total": 1,
                   "status": 1, "paymentStatus": 1, "category": 1, "createdAt": 1}
-    docs = await db.bookings.find({}, projection).sort("createdAt", -1).to_list(1000)
+    docs = await db.bookings.find(staff_scope(staff), projection).sort("createdAt", -1).to_list(1000)
     return [clean(d) for d in docs]
 
 
@@ -935,9 +971,11 @@ async def update_status(booking_id: str, data: StatusUpdate, background_tasks: B
         if data.status == "Cancelled":
             background_tasks.add_task(send_admin_notification, clean(booking), "cancelled")
             background_tasks.add_task(delete_booking_calendar, booking_id)
+            background_tasks.add_task(messaging.send_message, booking.get("phone"), messaging.t_booking("cancelled", booking), "booking_cancelled", "auto", {"id": booking_id, "type": "booking"})
         else:
             if data.status == "Confirmed":
                 background_tasks.add_task(send_admin_notification, clean(booking), "confirmed")
+                background_tasks.add_task(messaging.send_message, booking.get("phone"), messaging.t_booking("confirmed", booking), "booking_confirmed", "auto", {"id": booking_id, "type": "booking"})
             background_tasks.add_task(sync_booking_calendar, booking_id)
     return {"ok": True}
 
@@ -1084,6 +1122,7 @@ async def _finalize_paid_booking(txn: dict) -> None:
         send_admin_notification(clean(booking), "payment_success")
     except Exception as e:  # noqa: BLE001
         logger.error(f"Payment email failed: {e}")
+    await messaging.send_message(booking.get("phone"), messaging.t_booking("paid", booking), "booking_paid", "auto", {"id": booking["id"], "type": "booking"})
 
 
 @api_router.post("/webhook/stripe")
@@ -1369,7 +1408,7 @@ def _job_public(j: dict) -> dict:
         "deliveryArea": j.get("deliveryArea"), "date": j.get("date"), "timePreference": j.get("timePreference"),
         "itemDescription": j.get("itemDescription"), "accessNotes": j.get("accessNotes"),
         "budget": j.get("budget"), "photos": j.get("photos", []), "status": j.get("status"),
-        "createdAt": j.get("createdAt"),
+        "createdAt": j.get("createdAt"), "reactivated": bool(j.get("reactivated")), "reactivatedAt": j.get("reactivatedAt"),
     }
 
 
@@ -1387,6 +1426,8 @@ async def create_job(data: JobPostInput, background_tasks: BackgroundTasks):
     doc["deliveryArea"] = _extract_area(data.deliveryFull)
     doc["customerToken"] = customer_token
     doc["siteOrigin"] = site_origin
+    if is_demo_email(data.customerEmail):
+        doc["demo"] = True
     doc["bidCount"] = 0
     doc["paymentStatus"] = "unpaid"
     doc["assignedDriverId"] = None
@@ -1495,7 +1536,7 @@ async def submit_bid(job_id: str, data: BidInput, driver: dict = Depends(get_cur
         await db.bids.insert_one({
             "id": bid_id, "jobId": job_id, "driverId": driver["id"], "driverName": driver.get("name"),
             "amount": round(data.amount, 2), "message": data.message, "etaText": data.etaText,
-            "status": "submitted", "createdAt": now,
+            "status": "submitted", "createdAt": now, **({"demo": True} if driver_scope(driver) == {} else {}),
         })
         await db.jobs.update_one({"id": job_id}, {"$inc": {"bidCount": 1}})
     background_tasks_email = clean(job)
@@ -1560,6 +1601,7 @@ async def driver_update_status(job_id: str, data: JobStatusInput, driver: dict =
         send_job_status_update(clean(job), _manage_url(job), new_status)
     except Exception as e:  # noqa: BLE001
         logger.warning("status email skipped: %s", e)
+    await messaging.send_message(job.get("customerPhone"), messaging.t_job("status", job, {"status": new_status}), "job_status", "auto", {"id": job_id, "type": "job"})
     return {"ok": True, "status": new_status}
 
 
@@ -1634,6 +1676,9 @@ async def _finalize_job_payment(txn: dict) -> None:
         send_admin_notification(_job_as_booking(job), "payment_success")
     except Exception as e:  # noqa: BLE001
         logger.warning("job payment emails skipped: %s", e)
+    await messaging.send_message(job.get("customerPhone"), messaging.t_job("driver_assigned", job, {"driverName": (driver or {}).get("name")}), "job_driver_assigned", "auto", {"id": job["id"], "type": "job"})
+    if driver:
+        await messaging.send_message(driver.get("phone"), messaging.t_driver("bid_won", {"jobId": job["id"], "jobType": job.get("jobType"), "date": job.get("date")}), "driver_bid_won", "auto", {"id": job["id"], "type": "job"}, audience="driver")
 
 
 def _job_as_booking(job: dict) -> dict:
@@ -2243,7 +2288,7 @@ async def available_jobs(driver: dict = Depends(get_current_driver)):
         raise HTTPException(status_code=403, detail="Your account must be verified to view jobs.")
     today = datetime.now(timezone.utc).date().isoformat()
     # Hide jobs whose scheduled date has already passed (expired) — drivers shouldn't bid on stale jobs.
-    query = {"status": "open", "$or": [{"date": ""}, {"date": None}, {"date": {"$gte": today}}]}
+    query = {"status": "open", "$or": [{"date": ""}, {"date": None}, {"date": {"$gte": today}}], **driver_scope(driver)}
     jobs = await db.jobs.find(query, {"_id": 0}).sort("createdAt", -1).to_list(500)
     out = []
     my = await db.bids.find({"driverId": driver["id"]}, {"_id": 0, "jobId": 1, "amount": 1, "id": 1}).to_list(500)
@@ -2258,8 +2303,8 @@ async def available_jobs(driver: dict = Depends(get_current_driver)):
 
 # ================= ADMIN (staff) =================
 @api_router.get("/admin/drivers")
-async def admin_list_drivers(_: dict = Depends(require_staff)):
-    return await db.drivers.find({}, {"password_hash": 0, "_id": 0}).sort("createdAt", -1).to_list(1000)
+async def admin_list_drivers(staff: dict = Depends(require_staff)):
+    return await db.drivers.find(staff_scope(staff), {"password_hash": 0, "_id": 0}).sort("createdAt", -1).to_list(1000)
 
 
 @api_router.get("/admin/drivers/{driver_id}")
@@ -2290,8 +2335,11 @@ async def admin_set_driver_status(driver_id: str, data: DriverStatusInput, _: di
 
 
 @api_router.get("/admin/jobs")
-async def admin_list_jobs(_: dict = Depends(require_staff)):
-    return await db.jobs.find({}, {"_id": 0}).sort("createdAt", -1).to_list(1000)
+async def admin_list_jobs(staff: dict = Depends(require_staff)):
+    jobs = await db.jobs.find(staff_scope(staff), {"_id": 0}).sort("createdAt", -1).to_list(1000)
+    for j in jobs:
+        j["expired"] = _is_expired(j)
+    return jobs
 
 
 @api_router.get("/admin/jobs/{job_id}/bids")
@@ -2360,10 +2408,10 @@ async def admin_delete_job(job_id: str, _: dict = Depends(require_staff)):
 
 
 @api_router.get("/admin/payouts")
-async def admin_payouts(_: dict = Depends(require_staff)):
+async def admin_payouts(staff: dict = Depends(require_staff)):
     """Jobs with funds in escrow: 'held' (in progress) or 'due' (completed, awaiting payout)."""
     jobs = await db.jobs.find(
-        {"payoutStatus": {"$in": ["held", "due", "paid"]}}, {"_id": 0}
+        {"payoutStatus": {"$in": ["held", "due", "paid"]}, **staff_scope(staff)}, {"_id": 0}
     ).sort("paidAt", -1).to_list(1000)
     out = []
     for j in jobs:
@@ -2406,10 +2454,10 @@ async def admin_mark_payout(job_id: str, _: dict = Depends(require_staff)):
 
 
 @api_router.get("/admin/refunds")
-async def admin_refunds(_: dict = Depends(require_staff)):
+async def admin_refunds(staff: dict = Depends(require_staff)):
     """Paid jobs that were cancelled and need a manual refund to the customer."""
     jobs = await db.jobs.find(
-        {"refundStatus": {"$in": ["due", "refunded"]}}, {"_id": 0}
+        {"refundStatus": {"$in": ["due", "refunded"]}, **staff_scope(staff)}, {"_id": 0}
     ).sort("cancelledAt", -1).to_list(1000)
     return [{
         "id": j["id"], "jobType": j.get("jobType"), "acceptedAmount": j.get("acceptedAmount"),
@@ -2442,9 +2490,9 @@ async def admin_mark_refund(job_id: str, _: dict = Depends(require_staff)):
 
 
 @api_router.get("/admin/disputes")
-async def admin_disputes(_: dict = Depends(require_staff)):
+async def admin_disputes(staff: dict = Depends(require_staff)):
     jobs = await db.jobs.find(
-        {"dispute": {"$exists": True}}, {"_id": 0}
+        {"dispute": {"$exists": True}, **staff_scope(staff)}, {"_id": 0}
     ).sort("createdAt", -1).to_list(1000)
     out = []
     for j in jobs:
@@ -2482,8 +2530,9 @@ async def admin_set_featured(driver_id: str, data: FeaturedInput, _: dict = Depe
 
 
 @api_router.get("/admin/reporting")
-async def admin_reporting(_: dict = Depends(require_staff)):
-    jobs = await db.jobs.find({}, {"_id": 0}).to_list(5000)
+async def admin_reporting(staff: dict = Depends(require_staff)):
+    scope = staff_scope(staff)
+    jobs = await db.jobs.find(scope, {"_id": 0}).to_list(5000)
     paid = [j for j in jobs if j.get("paymentStatus") == "paid"]
     completed = [j for j in jobs if j.get("status") == "completed"]
     gmv = sum(float(j.get("acceptedAmount") or 0) for j in paid)
@@ -2492,8 +2541,8 @@ async def admin_reporting(_: dict = Depends(require_staff)):
     payouts_due = sum(float(j.get("driverEarnings") or 0) for j in jobs if j.get("payoutStatus") == "due")
     refunds_due = sum(float(j.get("acceptedAmount") or 0) for j in jobs if j.get("refundStatus") == "due")
     open_disputes = len([j for j in jobs if (j.get("dispute") or {}).get("status") == "open"])
-    drivers = await db.drivers.find({}, {"_id": 0, "status": 1, "featured": 1}).to_list(2000)
-    bookings_count = await db.bookings.count_documents({})
+    drivers = await db.drivers.find(scope, {"_id": 0, "status": 1, "featured": 1}).to_list(2000)
+    bookings_count = await db.bookings.count_documents(scope)
     return {
         "totalJobs": len(jobs),
         "openJobs": len([j for j in jobs if j.get("status") == "open"]),
@@ -2540,7 +2589,9 @@ async def admin_stripe_status(staff=Depends(require_staff)):
 @api_router.get("/admin/website-sync")
 async def admin_website_sync_status(staff=Depends(require_staff)):
     """Is the app's pricing/services in sync with the live website? (auto-syncs every few minutes)"""
-    return website_sync.status()
+    out = website_sync.status()
+    out["unreadPriceAlerts"] = await db.alerts.count_documents({"kind": "price_change", "read": False})
+    return out
 
 
 @api_router.post("/admin/website-sync/run")
@@ -2549,8 +2600,355 @@ async def admin_website_sync_run(staff=Depends(require_staff)):
     return await website_sync.run_sync(db)
 
 
+# ---------------- Price-change alert delivery (push to staff devices + SMS/WhatsApp to the admin phone) ----------------
+ALERT_PREFS_KEY = "alert_prefs"
+STAFF_PUSH_PREFIX = "staff:"  # staff devices register for push as "staff:<email>" (avoids clashing with a customer of the same email)
+
+
+def _default_alert_prefs() -> Dict[str, Any]:
+    return {"phone": (os.environ.get("ADMIN_ALERT_PHONE") or "").strip(), "channel": "auto", "smsEnabled": True, "pushEnabled": True}
+
+
+async def get_alert_prefs() -> Dict[str, Any]:
+    doc = await db.settings.find_one({"key": ALERT_PREFS_KEY}, {"_id": 0, "key": 0}) or {}
+    return {**_default_alert_prefs(), **doc}
+
+
+async def _staff_push_ids() -> List[str]:
+    """Every staff email that has signed in to the app (+ the env admin), as push user ids."""
+    emails = {e for e in (STAFF_EMAIL, REVIEW_EMAIL) if e}
+    emails.update(d["email"] for d in await db.staff_logins.find({}, {"_id": 0, "email": 1}).to_list(50) if d.get("email"))
+    return [f"{STAFF_PUSH_PREFIX}{e}" for e in sorted(emails)]
+
+
+async def price_change_fanout(alert: Dict[str, Any]) -> Dict[str, Any]:
+    """Website changed a price/time slot → tell staff NOW: push to their devices + SMS/WhatsApp to the admin phone."""
+    prefs = await get_alert_prefs()
+    result: Dict[str, Any] = {"push": 0, "pushError": None, "message": None}
+    items = alert.get("items") or []
+    if prefs.get("pushEnabled", True):
+        ids = await _staff_push_ids()
+        result["push"] = len(ids)
+        try:
+            await send_push(ids, {"title": alert["title"], "message": alert.get("body") or "Open Alerts to review", "action_url": "/(admin)/alerts"},
+                            idempotency_key=f"price-change-{alert['id']}")
+        except Exception as e:  # noqa: BLE001
+            result["pushError"] = str(e)[:200]
+            logger.warning("price-change push skipped: %s", e)
+    if prefs.get("smsEnabled", True) and prefs.get("phone"):
+        lines = "\n".join(f"• {i}" for i in items[:5]) + ("\n…" if len(items) > 5 else "")
+        body = f"StreamVans: {alert['title']}.\n{lines}\nOpen the app → Alerts to review."
+        result["message"] = await messaging.send_message(prefs["phone"], body, "admin_price_change", prefs.get("channel", "auto"),
+                                                         {"id": alert["id"], "changes": len(items)}, audience="staff")
+    return result
+
+
+website_sync.on_price_change = price_change_fanout
+
+
+class AlertPrefsInput(BaseModel):
+    phone: str = ""
+    channel: str = "auto"
+    smsEnabled: bool = True
+    pushEnabled: bool = True
+
+
+@api_router.get("/admin/alert-settings")
+async def admin_alert_settings(staff=Depends(require_staff)):
+    prefs = await get_alert_prefs()
+    prefs["phoneNormalised"] = messaging.normalise_phone(prefs.get("phone"))
+    prefs["twilioConfigured"] = messaging.configured()
+    return prefs
+
+
+@api_router.put("/admin/alert-settings")
+async def admin_alert_settings_save(data: AlertPrefsInput, staff=Depends(require_staff)):
+    if data.channel not in ("auto", "sms", "whatsapp"):
+        raise HTTPException(status_code=400, detail="channel must be auto, sms or whatsapp")
+    phone = data.phone.strip()
+    if phone and not messaging.normalise_phone(phone):
+        raise HTTPException(status_code=400, detail="Enter a valid UK/international mobile number, e.g. 07555 707685 or +447555707685")
+    await db.settings.update_one({"key": ALERT_PREFS_KEY}, {"$set": {"phone": phone, "channel": data.channel, "smsEnabled": data.smsEnabled,
+                                                                      "pushEnabled": data.pushEnabled, "updatedAt": now_iso(), "updatedBy": staff.get("sub")}}, upsert=True)
+    return await admin_alert_settings(staff)
+
+
+@api_router.post("/admin/alert-settings/test")
+async def admin_alert_settings_test(staff=Depends(require_staff)):
+    """Send a sample price-change alert through the configured channels so staff can confirm delivery."""
+    sample = {"id": f"TEST-{uuid.uuid4().hex[:6].upper()}", "title": "Website pricing changed (test)",
+              "body": "Removals · Small Van: £45 → £49/hr; Half Day slot added", "items": ["Removals · Small Van: £45 → £49/hr", "Time slot added: Half Day (up to 4 hours)"]}
+    res = await price_change_fanout(sample)
+    msg = res.get("message")
+    if msg and msg["status"] in ("skipped", "failed"):
+        raise HTTPException(status_code=400, detail=msg.get("error") or "Message could not be sent")
+    return res
+
+
+@api_router.get("/drivers/{driver_id}/reviews")
+async def driver_reviews(driver_id: str, limit: int = 10):
+    """Public, privacy-safe recent reviews for a driver (shown next to their bids)."""
+    d = await db.drivers.find_one({"id": driver_id}, {"_id": 0, "name": 1, "rating": 1, "reviewCount": 1, "completedJobs": 1})
+    if not d:
+        raise HTTPException(status_code=404, detail="Driver not found")
+    jobs = await db.jobs.find(
+        {"assignedDriverId": driver_id, "reviewed": True, "rating": {"$gte": 1}},
+        {"_id": 0, "rating": 1, "review": 1, "reviewedAt": 1, "jobType": 1, "customerName": 1, "pickupArea": 1, "deliveryArea": 1},
+    ).sort("reviewedAt", -1).to_list(200)
+    dist = {str(n): 0 for n in range(1, 6)}
+    for j in jobs:
+        dist[str(int(j["rating"]))] = dist.get(str(int(j["rating"])), 0) + 1
+    recent = [{
+        "rating": int(j["rating"]), "review": j.get("review") or "", "date": (j.get("reviewedAt") or "")[:10],
+        "jobType": j.get("jobType"), "route": f"{j.get('pickupArea') or ''} → {j.get('deliveryArea') or ''}".strip(" →"),
+        "customer": ((j.get("customerName") or "Customer").split(" ")[0] + " " + ((j.get("customerName") or " ").split(" ")[-1][:1] + ".")).strip(),
+    } for j in jobs[:max(1, min(limit, 50))]]
+    avg = round(sum(j["rating"] for j in jobs) / len(jobs), 1) if jobs else round(float(d.get("rating") or 0), 1)
+    return {"driverId": driver_id, "name": d.get("name"), "rating": avg, "reviewCount": len(jobs) or int(d.get("reviewCount") or 0),
+            "completedJobs": int(d.get("completedJobs") or 0), "distribution": dist, "reviews": recent}
+
+
+@api_router.get("/admin/jobs/{job_id}/reactivation-check")
+async def admin_reactivation_check(job_id: str, staff=Depends(require_staff)):
+    """Pre-reactivation review (spec §5): customer authorisation, date, payment, assignments, refund obligations."""
+    job = await db.jobs.find_one({"id": job_id, **staff_scope(staff)}, {"_id": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    today = datetime.now(timezone.utc).date().isoformat()
+    expired = _is_expired(job)
+    eligible_status = job.get("status") in ("cancelled", "paused", "withdrawn") or expired
+    blockers = []
+    if not eligible_status:
+        blockers.append("Only expired, cancelled, paused or withdrawn jobs can be reactivated.")
+    if job.get("assignedDriverId") and job.get("status") not in ("cancelled",):
+        blockers.append("A driver is still assigned — unassign first.")
+    if job.get("refundStatus") == "due":
+        blockers.append("A refund is still due to the customer — process it in Finance first.")
+    if (job.get("dispute") or {}).get("status") == "open":
+        blockers.append("An open dispute must be resolved first.")
+    warnings = []
+    if (job.get("date") or "") < today:
+        warnings.append(f"Scheduled date {job.get('date')} has passed — a new date is required.")
+    if job.get("paymentStatus") == "paid":
+        warnings.append("Customer paid previously; payment will be reset to pending and the accepted bid cleared.")
+    if not job.get("customerEmail"):
+        warnings.append("No customer email on file — confirm authorisation by phone.")
+    return {"jobId": job_id, "status": job.get("status"), "expired": expired, "eligible": not blockers, "blockers": blockers, "warnings": warnings,
+            "date": job.get("date"), "customerName": job.get("customerName"), "customerEmail": job.get("customerEmail"),
+            "acceptedAmount": job.get("acceptedAmount"), "budget": job.get("budget"), "paymentStatus": job.get("paymentStatus"),
+            "assignedDriverId": job.get("assignedDriverId"), "reactivations": job.get("reactivations", []), "today": today}
+
+
+class ReactivateInput(BaseModel):
+    date: str = ""
+    note: str = ""
+    customerAuthorised: bool = False
+
+
+@api_router.post("/admin/jobs/{job_id}/reactivate")
+async def admin_reactivate_job(job_id: str, data: ReactivateInput, staff=Depends(require_staff)):
+    check = await admin_reactivation_check(job_id, staff)
+    if not check["eligible"]:
+        raise HTTPException(status_code=400, detail=" ".join(check["blockers"]))
+    if not data.customerAuthorised:
+        raise HTTPException(status_code=400, detail="Confirm the customer has authorised reactivation.")
+    job = await db.jobs.find_one({"id": job_id})
+    new_date = (data.date or "").strip() or job.get("date") or ""
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", new_date) or new_date < check["today"]:
+        raise HTTPException(status_code=400, detail="Give a new job date (YYYY-MM-DD) that is today or later.")
+    entry = {"at": now_iso(), "by": staff.get("sub"), "fromStatus": job.get("status"), "fromDate": job.get("date"), "toDate": new_date, "note": data.note.strip()}
+    update = {"status": "open", "date": new_date, "reactivatedAt": entry["at"], "reactivated": True,
+              "assignedDriverId": None, "acceptedBidId": None, "acceptedAmount": None, "paymentStatus": "pending",
+              "payoutStatus": None, "refundStatus": None, "cancelledAt": None}
+    await db.jobs.update_one({"id": job_id}, {"$set": update, "$push": {"reactivations": entry}})
+    # Withdrawn/declined bids stay in history; drivers must bid afresh (prevents stale duplicate acceptance).
+    await db.bids.update_many({"jobId": job_id, "status": "submitted"}, {"$set": {"status": "declined", "declinedReason": "job reactivated"}})
+    await db.jobs.update_one({"id": job_id}, {"$set": {"bidCount": 0}})
+    job = await db.jobs.find_one({"id": job_id}, {"_id": 0})
+    # Notify eligible (verified, online) drivers — same scope rule as the jobs feed.
+    scope = {} if job.get("demo") else dict(NOT_DEMO)
+    drivers = await db.drivers.find({**scope, "status": "verified", "online": {"$ne": False}}, {"_id": 0, "id": 1}).to_list(1000)
+    driver_docs = await db.drivers.find({"id": {"$in": [d["id"] for d in drivers]}}, {"_id": 0, "id": 1, "phone": 1}).to_list(1000)
+    for d in driver_docs:
+        try:
+            await notify(d["id"], "Job Reactivated: Available Now",
+                         "A StreamVans delivery job has been reactivated and is now available. Review the collection location, delivery area, scheduled time and payment details in your app.",
+                         "job", job_id, url=f"/(driver)/job/{job_id}")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("reactivation notify failed: %s", e)
+        messaging.fire(messaging.send_message(d.get("phone"), messaging.t_driver("job_reactivated", {"jobType": job.get("jobType"), "date": new_date}), "driver_job_reactivated", "auto", {"id": job_id, "type": "job"}, audience="driver"))
+    if job.get("customerEmail"):
+        await notify(job["customerEmail"], "Your job is live again", f"{job.get('jobType')} on {new_date} is open for driver bids again.", "job", job_id,
+                     url=f"/(customer)/job/{job_id}?token={job.get('customerToken')}")
+    messaging.fire(messaging.send_message(job.get("customerPhone"), messaging.t_job("reactivated", job), "job_reactivated_customer", "auto", {"id": job_id, "type": "job"}))
+    return {"ok": True, "job": job, "notifiedDrivers": len(drivers)}
+
+
+# ---------------- Driver shifts (check-in / check-out) ----------------
+@api_router.get("/drivers/shift")
+async def driver_shift(driver=Depends(get_current_driver)):
+    today = datetime.now(timezone.utc).date().isoformat()
+    s = await db.shifts.find_one({"driverId": driver["id"], "date": today}, {"_id": 0})
+    return {"date": today, "shift": s, "onShift": bool(s and not s.get("checkedOutAt"))}
+
+
+@api_router.post("/drivers/shift/check-in")
+async def driver_check_in(driver=Depends(get_current_driver)):
+    if driver.get("status") != "verified":
+        raise HTTPException(status_code=403, detail="Only verified drivers can check in.")
+    today = datetime.now(timezone.utc).date().isoformat()
+    existing = await db.shifts.find_one({"driverId": driver["id"], "date": today})
+    if existing and not existing.get("checkedOutAt"):
+        return {"ok": True, "shift": clean(existing), "onShift": True}
+    doc = {"id": f"SHF-{uuid.uuid4().hex[:8].upper()}", "driverId": driver["id"], "driverName": driver.get("name"), "date": today,
+           "checkedInAt": now_iso(), "checkedOutAt": None, "demo": bool(driver.get("demo") or is_demo_email(driver.get("email")))}
+    await db.shifts.update_one({"driverId": driver["id"], "date": today}, {"$set": doc}, upsert=True)
+    await db.drivers.update_one({"id": driver["id"]}, {"$set": {"online": True}})
+    return {"ok": True, "shift": doc, "onShift": True}
+
+
+@api_router.post("/drivers/shift/check-out")
+async def driver_check_out(driver=Depends(get_current_driver)):
+    today = datetime.now(timezone.utc).date().isoformat()
+    s = await db.shifts.find_one({"driverId": driver["id"], "date": today})
+    if not s or s.get("checkedOutAt"):
+        raise HTTPException(status_code=400, detail="You're not checked in.")
+    out = now_iso()
+    mins = int((datetime.fromisoformat(out) - datetime.fromisoformat(s["checkedInAt"])).total_seconds() // 60)
+    await db.shifts.update_one({"id": s["id"]}, {"$set": {"checkedOutAt": out, "minutes": mins}})
+    return {"ok": True, "shift": clean(await db.shifts.find_one({"id": s["id"]})), "onShift": False}
+
+
+@api_router.get("/admin/shifts")
+async def admin_shifts(date: str = "", staff=Depends(require_staff)):
+    """Who's working today, who's available, and routes with no driver (dispatch coverage)."""
+    scope = staff_scope(staff)
+    date = date or datetime.now(timezone.utc).date().isoformat()
+    shifts = await db.shifts.find({**scope, "date": date}, {"_id": 0}).sort("checkedInAt", 1).to_list(500)
+    drivers = await db.drivers.find({**scope, "status": "verified"}, {"_id": 0, "id": 1, "name": 1, "online": 1, "available": 1, "vehicleType": 1}).sort("name", 1).to_list(500)
+    on = {s["driverId"] for s in shifts if not s.get("checkedOutAt")}
+    done = {s["driverId"] for s in shifts if s.get("checkedOutAt")}
+    for d in drivers:
+        d["shift"] = "on" if d["id"] in on else "finished" if d["id"] in done else "absent"
+        d["routes"] = await db.courier_rounds.count_documents({"driverId": d["id"], "deliveryDate": date})
+    uncovered = await db.courier_rounds.count_documents({**scope, "deliveryDate": date, "dispatchStage": "awaiting_driver"})
+    return {"date": date, "shifts": shifts, "drivers": drivers, "working": len(on), "finished": len(done),
+            "absent": len([d for d in drivers if d["shift"] == "absent"]), "uncoveredRoutes": uncovered}
+
+
+@api_router.get("/admin/alerts")
+async def admin_alerts(staff=Depends(require_staff)):
+    """Alerts tab: persisted alerts (price changes, incidents) + live operational attention items."""
+    scope = staff_scope(staff)
+    today = courier.today_iso()
+    stored = await db.alerts.find({}, {"_id": 0}).sort("at", -1).to_list(100)
+    pending_drivers = await db.drivers.find({**scope, "status": "pending"}, {"_id": 0, "id": 1, "name": 1, "createdAt": 1, "email": 1}).sort("createdAt", -1).to_list(50)
+    open_disputes = await db.jobs.find({**scope, "dispute.status": "open"}, {"_id": 0, "id": 1, "jobType": 1, "customerName": 1, "dispute": 1}).to_list(50)
+    payouts_due = await db.jobs.count_documents({**scope, "payoutStatus": "due"})
+    refunds_due = await db.jobs.count_documents({**scope, "refundStatus": "due"})
+    exceptions = await db.courier_parcels.find({**scope, "$or": [{"status": {"$in": ["failed", "damaged", "missing"]}}, {"unexpected": True, "status": {"$nin": ["delivered"]}}]},
+                                               {"_id": 0, "id": 1, "barcode": 1, "status": 1, "recipient": 1, "postcode": 1, "statusAt": 1, "failReason": 1, "unexpected": 1}).sort("statusAt", -1).to_list(100)
+    open_rounds = await db.courier_rounds.find({**scope, "dispatchStage": {"$in": ["awaiting_driver", "driver_accepted", "dispatched"]}}, {"_id": 0, "id": 1, "partnerRouteId": 1, "areaCode": 1, "deliveryDate": 1, "dispatchStage": 1, "driverName": 1}).to_list(300)
+    late_rounds = [r for r in open_rounds if (r.get("deliveryDate") or "9999") < today]
+    uncovered = [r for r in open_rounds if r["dispatchStage"] == "awaiting_driver" and r.get("deliveryDate") == today]
+    incidents = await db.courier_incidents.find({"status": "open"}, {"_id": 0}).sort("at", -1).to_list(50)
+    enquiries = await db.quote_requests.count_documents({**scope, "status": {"$in": ["new", "open", None]}}) if "quote_requests" in await db.list_collection_names() else 0
+    unread = len([a for a in stored if not a.get("read")])
+    total = unread + len(pending_drivers) + len(open_disputes) + len(exceptions) + len(late_rounds) + len(uncovered) + len(incidents)
+    return {"today": today, "unreadStored": unread, "total": total, "stored": stored,
+            "pendingDrivers": pending_drivers, "openDisputes": open_disputes, "payoutsDue": payouts_due, "refundsDue": refunds_due,
+            "parcelExceptions": exceptions, "lateRounds": late_rounds, "uncoveredRounds": uncovered, "incidents": incidents,
+            "pendingEnquiries": enquiries,
+            "websiteSync": {"status": website_sync.state.get("status"), "lastSyncAt": website_sync.state.get("lastSyncAt"),
+                            "lastChangedAt": website_sync.state.get("lastChangedAt"), "lastChanges": website_sync.state.get("lastChanges", [])}}
+
+
+@api_router.post("/admin/alerts/{alert_id}/read")
+async def admin_alert_read(alert_id: str, staff=Depends(require_staff)):
+    if alert_id == "all":
+        await db.alerts.update_many({"read": False}, {"$set": {"read": True, "readBy": staff.get("sub"), "readAt": now_iso()}})
+    else:
+        res = await db.alerts.update_one({"id": alert_id}, {"$set": {"read": True, "readBy": staff.get("sub"), "readAt": now_iso()}})
+        if not res.matched_count:
+            raise HTTPException(status_code=404, detail="Alert not found")
+    return {"ok": True}
+
+
+# ---------------- Twilio messaging: admin log, test send, status webhook ----------------
+@api_router.get("/admin/messages")
+async def admin_messages(status: str = "", channel: str = "", kind: str = "", q: str = "", limit: int = 100, staff=Depends(require_staff)):
+    query: Dict[str, Any] = {}
+    if status:
+        query["status"] = {"$in": status.split(",")}
+    if channel:
+        query["channel"] = channel
+    if kind:
+        query["kind"] = {"$in": kind.split(",")}
+    if q.strip():
+        rx = {"$regex": re.escape(q.strip()), "$options": "i"}
+        query["$or"] = [{"to": rx}, {"toRaw": rx}, {"body": rx}, {"ref.id": rx}, {"ref.barcode": rx}]
+    docs = await db.sms_messages.find(query, {"_id": 0}).sort("at", -1).to_list(max(1, min(limit, 300)))
+    return {"items": docs, "summary": await messaging.status_summary(), "kinds": messaging.KINDS}
+
+
+class TestMessageInput(BaseModel):
+    to: str
+    body: str = "Test message from the StreamVans app."
+    channel: str = "auto"
+
+
+@api_router.post("/admin/messages/test")
+async def admin_message_test(data: TestMessageInput, staff=Depends(require_staff)):
+    if data.channel not in ("auto", "sms", "whatsapp"):
+        raise HTTPException(status_code=400, detail="channel must be auto, sms or whatsapp")
+    rec = await messaging.send_message(data.to, data.body, "test", data.channel, {"by": staff.get("sub")}, audience="staff")
+    if rec["status"] == "skipped":
+        raise HTTPException(status_code=400, detail=rec.get("error") or "Message skipped")
+    return rec
+
+
+@api_router.post("/admin/messages/{message_id}/resend")
+async def admin_message_resend(message_id: str, staff=Depends(require_staff)):
+    m = await db.sms_messages.find_one({"id": message_id}, {"_id": 0})
+    if not m:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return await messaging.send_message(m.get("toRaw") or m.get("to"), m["body"], m["kind"], "sms" if m.get("channel") == "whatsapp" else "auto",
+                                        {**(m.get("ref") or {}), "resendOf": message_id, "by": staff.get("sub")}, audience=m.get("audience", "customer"))
+
+
+@api_router.post("/webhooks/twilio/status")
+async def twilio_status_webhook(request: Request):
+    """Twilio delivery status callback (form-encoded). Validates X-Twilio-Signature when possible."""
+    form = await request.form()
+    data = {k: str(v) for k, v in form.items()}
+    try:
+        from twilio.request_validator import RequestValidator
+        validator = RequestValidator(os.environ.get("TWILIO_AUTH_TOKEN", ""))
+        url = f"{PUBLIC_BASE_URL}/api/webhooks/twilio/status"
+        sig = request.headers.get("X-Twilio-Signature", "")
+        if os.environ.get("TWILIO_AUTH_TOKEN") and not validator.validate(url, data, sig):
+            logger.warning("Twilio status callback signature mismatch for %s", data.get("MessageSid"))
+            return Response(status_code=403)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Twilio signature check skipped: %s", e)
+    sid = data.get("MessageSid") or data.get("SmsSid")
+    if sid:
+        upd = {"status": data.get("MessageStatus") or data.get("SmsStatus"), "statusAt": now_iso()}
+        if data.get("ErrorCode"):
+            upd["error"] = f"{data.get('ErrorCode')} {data.get('ErrorMessage') or ''}".strip()
+        await db.sms_messages.update_one({"sid": sid}, {"$set": upd})
+    return Response(status_code=204)
+
+
 app.include_router(api_router)
 app.include_router(push_router)
+import courier  # noqa: E402
+courier.bind(db=db, require_staff=require_staff, get_current_driver=get_current_driver, notify=notify,
+             store_bytes=_store_bytes, decode_data_url=_decode_data_url, get_object=get_object,
+             staff_scope=staff_scope, public_base_url=PUBLIC_BASE_URL, send_email=send_plain_email,
+             send_message=messaging.send_message, parcel_text=messaging.t_parcel, driver_text=messaging.t_driver)
+messaging.bind(db, PUBLIC_BASE_URL)
+app.include_router(courier.router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -2800,25 +3198,45 @@ async def _send_day_before_reminders():
         claimed = await db.bookings.update_one(
             {"id": b["id"], "reminderSent": {"$ne": True}},
             {"$set": {"reminderSent": True, "reminderSentAt": now_iso()}})
-        if claimed.modified_count != 1 or not b.get("email"):
+        if claimed.modified_count != 1:
             continue
         try:
-            await asyncio.to_thread(send_booking_reminder, clean(b))
+            if b.get("email"):
+                await asyncio.to_thread(send_booking_reminder, clean(b))
             logger.info("Booking reminder sent: %s", b["id"])
         except Exception as e:  # noqa: BLE001
             logger.warning("booking reminder failed %s: %s", b["id"], e)
+        await messaging.send_message(b.get("phone"), messaging.t_booking("reminder", b), "booking_reminder", "auto", {"id": b["id"], "type": "booking"})
     async for j in db.jobs.find({"date": tomorrow, "reminderSent": {"$ne": True},
                                  "status": {"$in": ["accepted", "en_route"]}}):
         claimed = await db.jobs.update_one(
             {"id": j["id"], "reminderSent": {"$ne": True}},
             {"$set": {"reminderSent": True, "reminderSentAt": now_iso()}})
-        if claimed.modified_count != 1 or not j.get("customerEmail"):
+        if claimed.modified_count != 1:
             continue
         try:
-            await asyncio.to_thread(send_job_reminder, clean(j), _manage_url(j))
+            if j.get("customerEmail"):
+                await asyncio.to_thread(send_job_reminder, clean(j), _manage_url(j))
             logger.info("Job reminder sent: %s", j["id"])
         except Exception as e:  # noqa: BLE001
             logger.warning("job reminder failed %s: %s", j["id"], e)
+        await messaging.send_message(j.get("customerPhone"), messaging.t_job("reminder", j), "job_reminder", "auto", {"id": j["id"], "type": "job"})
+
+
+async def _tag_demo_rows():
+    """Idempotent: mark seeded demo + Apple-review rows demo=True so real users never see them."""
+    rx = {"$regex": DEMO_ID_RE.pattern}
+    emails = {"$in": sorted(DEMO_EMAILS)}
+    demo_driver_ids = [d["id"] for d in await db.drivers.find({"id": rx}, {"_id": 0, "id": 1}).to_list(50)]
+    await db.customers.update_many({"id": rx, "demo": {"$ne": True}}, {"$set": {"demo": True}})
+    await db.drivers.update_many({"id": rx, "demo": {"$ne": True}}, {"$set": {"demo": True}})
+    await db.jobs.update_many({"$or": [{"id": rx}, {"customerEmail": emails}], "demo": {"$ne": True}}, {"$set": {"demo": True}})
+    await db.bids.update_many({"$or": [{"id": rx}, {"driverId": {"$in": demo_driver_ids}}], "demo": {"$ne": True}}, {"$set": {"demo": True}})
+    await db.bookings.update_many({"$or": [{"id": rx}, {"email": emails}], "demo": {"$ne": True}}, {"$set": {"demo": True}})
+    # Keep the sample open jobs bookable: roll expired demo dates forward so the review driver feed never looks empty.
+    today = datetime.now(timezone.utc).date()
+    await db.jobs.update_many({"demo": True, "status": "open", "date": {"$lt": today.isoformat()}},
+                              {"$set": {"date": (today + timedelta(days=7)).isoformat()}})
 
 
 async def _reminder_loop():
@@ -2846,12 +3264,15 @@ async def on_startup():
         await db.jobs.create_index("status")
         await seed()
         await seed_review_account()
+        await _tag_demo_rows()
+        await courier.seed_demo()
         asyncio.create_task(_reminder_loop())
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Index creation skipped: {e}")
     # Keep services/prices/time slots identical to the live website.
     try:
         await website_sync.load_cached(db)
+        await website_sync.load_cached_content(db)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Website config cache load skipped: {e}")
     asyncio.create_task(website_sync.sync_loop(db))
