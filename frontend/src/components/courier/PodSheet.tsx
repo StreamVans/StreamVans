@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import * as Location from "expo-location";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { Badge, Button, Chip, ChipRow, Field, Input } from "@/src/components/ui";
 import { Sheet } from "@/src/components/Sheet";
 import { useToast } from "@/src/components/Toast";
-import { pickImage, takePhoto } from "@/src/utils/pickImage";
+import { PhotoAttach } from "@/src/components/PhotoAttach";
 import { driverDeliver, driverFail } from "@/src/api/courier";
 import { SignaturePad } from "@/src/components/courier/SignaturePad";
 import { BarcodeScanner, ScanStatus } from "@/src/components/courier/BarcodeScanner";
@@ -53,11 +53,6 @@ export function PodSheet({ visible, parcel, mode, verified = false, podTypes, fa
       }
     })();
   }, [visible, verified]);
-
-  const addPhoto = async (fromCamera: boolean) => {
-    const uri = fromCamera ? await takePhoto() : await pickImage();
-    if (uri) setPhotos((p) => [...p, uri].slice(0, 4));
-  };
 
   const submit = async () => {
     if (!parcel) return;
@@ -131,30 +126,7 @@ export function PodSheet({ visible, parcel, mode, verified = false, podTypes, fa
       )}
 
       <Field label={isDeliver ? (podType === "photo" ? "Photo at the address *" : "Add photo (optional)") : "Photo (optional)"}>
-        <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>
-          {photos.map((uri, i) => (
-            <View key={i} style={styles.thumbWrap}>
-              <Image source={{ uri }} style={styles.thumb} />
-              <Pressable onPress={() => setPhotos((p) => p.filter((_, j) => j !== i))} style={styles.thumbX} hitSlop={6}>
-                <Ionicons name="close" size={12} color="#FFFFFF" />
-              </Pressable>
-            </View>
-          ))}
-          {photos.length < (isDeliver ? 4 : 1) ? (
-            <>
-              {Platform.OS !== "web" ? (
-                <Pressable onPress={() => addPhoto(true)} style={styles.addPhoto} testID="pod-take-photo">
-                  <Ionicons name="camera" size={22} color={colors.brand} />
-                  <Text style={styles.addPhotoText}>Camera</Text>
-                </Pressable>
-              ) : null}
-              <Pressable onPress={() => addPhoto(false)} style={styles.addPhoto} testID="pod-pick-photo">
-                <Ionicons name="images" size={22} color={colors.brand} />
-                <Text style={styles.addPhotoText}>Library</Text>
-              </Pressable>
-            </>
-          ) : null}
-        </View>
+        <PhotoAttach photos={photos} onChange={setPhotos} max={isDeliver ? 4 : 1} testID="pod" />
       </Field>
 
       <View style={styles.gps}>
@@ -200,11 +172,6 @@ const styles = StyleSheet.create({
   recipient: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, flexShrink: 1 },
   verify: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.brandTint, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.md },
   verifyText: { fontFamily: fonts.medium, fontSize: 13, color: colors.brand, flex: 1 },
-  thumbWrap: { width: 64, height: 64, borderRadius: radius.md, overflow: "hidden" },
-  thumb: { width: 64, height: 64 },
-  thumbX: { position: "absolute", top: 3, right: 3, width: 18, height: 18, borderRadius: 9, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" },
-  addPhoto: { width: 64, height: 64, borderRadius: radius.md, borderWidth: 1, borderColor: colors.brandTintBorder, backgroundColor: colors.brandTint, alignItems: "center", justifyContent: "center", gap: 2 },
-  addPhotoText: { fontFamily: fonts.medium, fontSize: 11, color: colors.brand },
   gps: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.xs },
   gpsText: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, flex: 1 },
 });

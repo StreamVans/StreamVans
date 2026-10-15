@@ -1,3 +1,26 @@
+## SESSION 5b — Google Play Photo & Video Permissions compliance (June 2026)
+
+- `app.json`: `READ_MEDIA_IMAGES` removed from `android.permissions`; `android.blockedPermissions` = READ_MEDIA_IMAGES,
+  READ_MEDIA_VIDEO, READ_MEDIA_VISUAL_USER_SELECTED (→ `tools:node="remove"` in the generated manifest, so the merge strips
+  them even if a library adds them); `expo-image-picker` plugin `microphonePermission:false` + `expo-camera`
+  `recordAudioAndroid:false` (RECORD_AUDIO also removed — app never records audio/video). **versionCode 2 · version 1.0.1 ·
+  ios.buildNumber 2**. Verified via `npx expo config --type introspect`: only INTERNET, SYSTEM_ALERT_WINDOW, VIBRATE,
+  READ/WRITE_EXTERNAL_STORAGE (maxSdk 32, from expo-image-picker — not in the policy), CAMERA, COARSE/FINE_LOCATION remain.
+  No dependency manifest/plugin declares READ_MEDIA_* (scanned node_modules).
+- `src/utils/pickImage.ts`: no more `requestMediaLibraryPermissionsAsync` — `launchImageLibraryAsync` IS the Android Photo
+  Picker (PickVisualMedia) / iOS PHPicker, permission-free. Camera permission still asked on tap only.
+- New shared `src/components/PhotoAttach.tsx` (Camera tile native-only + Library tile + thumbnails/remove) used by PodSheet
+  (POD), depot `ReportProblemSheet` (NEW optional photo → `/depot/exceptions` + receive-with-exception `photo`), admin parcel
+  incident sheet (NEW optional photo → `/courier/parcels/{id}/incident`). Backend `depot_staff.py`: `_exception()` stores the
+  photo via `courier._store_data_url` → `receipt.exception.photoId`, `courier_incidents.photo`; staff-only via `/api/files`
+  (depot staff/anon → 403). Admin receiving log (`ReceiptRow photoToken`) + admin parcel Incidents show thumbnails.
+- `frontend/scripts/check_aab_permissions.py <file.aab|apk>` — scans the merged manifest inside a built artifact for the
+  blocked permissions (no SDK needed). AAB itself must be produced via Emergent **Publish → Android build** (cannot build here).
+- Tests: backend `test_depot_staff.py` + `test_iter9_refactor_regression.py` 90/90; testing_agent iteration_10 frontend
+  flows (depot report±receive w/ photo, admin log thumbnails, admin incident w/ photo, customer job photo, driver docs) all PASS.
+
+---
+
 ## SESSION 5 UPDATE — Backend split into routers + boxShadow migration (June 2026)
 
 - `server.py` (3,656 lines) → thin entry point (~90 lines: app, router mounting, bind() calls, CORS, startup/shutdown).

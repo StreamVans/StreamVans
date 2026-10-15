@@ -1,9 +1,10 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { Badge } from "@/src/components/ui";
+import { fileUrl } from "@/src/api/client";
 import { fmtTime } from "@/src/utils/courier";
-import { colors, fonts, spacing } from "@/src/theme/theme";
+import { colors, fonts, radius, spacing } from "@/src/theme/theme";
 
 /** Visual meta for a receiving record (server receipt or local queued scan). */
 export const RECEIPT_META: Record<string, { label: string; color: string; bg: string; icon: string }> = {
@@ -24,10 +25,12 @@ export function receiptMeta(r: any) {
   return RECEIPT_META[r.status] || RECEIPT_META.exception;
 }
 
-/** One line of the daily receiving record: reference · time · status · sorting bay · exception · who. */
-export function ReceiptRow({ receipt, last, showStaff = true, testID }: { receipt: any; last?: boolean; showStaff?: boolean; testID?: string }) {
+/** One line of the daily receiving record: reference · time · status · sorting bay · exception · who.
+ * `photoToken` (staff bearer) renders the exception photo thumbnail — only staff may fetch receiving photos. */
+export function ReceiptRow({ receipt, last, showStaff = true, photoToken, testID }: { receipt: any; last?: boolean; showStaff?: boolean; photoToken?: string; testID?: string }) {
   const m = receiptMeta(receipt);
   const who = receipt.byMe ? "You" : receipt.staffName;
+  const photoId = receipt.exception?.photoId;
   return (
     <View style={[styles.row, last && { borderBottomWidth: 0 }]} testID={testID}>
       <Ionicons name={m.icon as any} size={22} color={m.color} />
@@ -42,6 +45,8 @@ export function ReceiptRow({ receipt, last, showStaff = true, testID }: { receip
         {receipt.exception && receipt.status !== "exception" ? <Text style={styles.exc}>⚠ {receipt.exception.label || receipt.exceptionLabel}{receipt.exception.note ? ` — ${receipt.exception.note}` : ""}</Text> : null}
         {receipt.status === "exception" && receipt.exception?.note ? <Text style={styles.exc}>{receipt.exception.note}</Text> : null}
         {receipt.status === "voided" && receipt.corrections?.length ? <Text style={styles.exc}>Voided by supervisor — {receipt.corrections[receipt.corrections.length - 1].reason}</Text> : null}
+        {photoId && photoToken ? <Image source={{ uri: fileUrl(photoId, photoToken) }} style={styles.photo} testID={`${testID || "receipt"}-photo`} /> : null}
+        {photoId && !photoToken ? <Text style={styles.photoNote}>📷 Photo attached</Text> : null}
       </View>
       <View style={{ alignItems: "flex-end" }}>
         <Text style={styles.time}>{fmtTime(receipt.at)}</Text>
@@ -57,6 +62,8 @@ const styles = StyleSheet.create({
   code: { fontFamily: fonts.heading, fontSize: 15, color: colors.text, letterSpacing: 0.4 },
   sub: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   exc: { fontFamily: fonts.medium, fontSize: 12, color: colors.error, marginTop: 2 },
+  photo: { width: 72, height: 72, borderRadius: radius.md, marginTop: spacing.xs, backgroundColor: colors.surfaceSubtle },
+  photoNote: { fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted, marginTop: 2 },
   time: { fontFamily: fonts.semibold, fontSize: 13, color: colors.text },
   who: { fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted, marginTop: 2, maxWidth: 90 },
 });

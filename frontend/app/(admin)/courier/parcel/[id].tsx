@@ -6,6 +6,7 @@ import { usePolling } from "@/src/hooks/use-polling";
 import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, Chip, ChipRow, Field, Input, Loader } from "@/src/components/ui";
 import { Sheet } from "@/src/components/Sheet";
+import { PhotoAttach } from "@/src/components/PhotoAttach";
 import { useToast } from "@/src/components/Toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { ParcelStatusBadge } from "@/src/components/courier/ParcelBits";
@@ -27,6 +28,7 @@ export default function AdminParcel() {
   const [incident, setIncident] = useState(false);
   const [incType, setIncType] = useState("damaged");
   const [incNote, setIncNote] = useState("");
+  const [incPhotos, setIncPhotos] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
 
   const load = useCallback(() => { if (id) courierParcel(id).then(setP).catch(() => toast.show("Could not load parcel", "error")); }, [id, toast]);
@@ -115,7 +117,7 @@ export default function AdminParcel() {
             {["failed", "returned_to_depot", "damaged"].includes(p.status) ? <Button small title="Schedule re-attempt (back to sorted)" icon="refresh" onPress={() => run("re", () => courierReattempt(p.id), "Parcel back in the routing pool")} loading={busy === "re"} testID="parcel-reattempt" /> : null}
             {["failed", "damaged", "missing", "out_for_delivery", "allocated"].includes(p.status) ? <Button small title="Scanned back at depot" icon="return-down-back" variant="outline" onPress={() => confirmStatus("returned_to_depot", "Back at depot")} loading={busy === "returned_to_depot"} testID="parcel-returned" /> : null}
             {["returned_to_depot", "damaged", "missing", "failed"].includes(p.status) ? <Button small title="Returned to partner" icon="arrow-undo" variant="outline" onPress={() => confirmStatus("returned_to_partner", "Returned to partner")} loading={busy === "returned_to_partner"} testID="parcel-return-partner" /> : null}
-            {!["delivered", "returned_to_partner"].includes(p.status) ? <Button small title="Report damaged / missing" icon="warning" variant="danger" onPress={() => { setIncType("damaged"); setIncNote(""); setIncident(true); }} testID="parcel-incident" /> : null}
+            {!["delivered", "returned_to_partner"].includes(p.status) ? <Button small title="Report damaged / missing" icon="warning" variant="danger" onPress={() => { setIncType("damaged"); setIncNote(""); setIncPhotos([]); setIncident(true); }} testID="parcel-incident" /> : null}
           </View>
         </Card>
 
@@ -128,6 +130,7 @@ export default function AdminParcel() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.eventText}>{inc.type} · {inc.status}{inc.note ? ` — ${inc.note}` : ""}</Text>
                   <Text style={styles.eventMeta}>{fmtDateTime(inc.at)} · {inc.by}{inc.resolution ? ` · ${inc.resolution}` : ""}</Text>
+                  {inc.photo ? <Image source={{ uri: fileUrl(inc.photo, token) }} style={[styles.photo, { marginTop: spacing.xs }]} testID={`incident-photo-${inc.id}`} /> : null}
                 </View>
               </View>
             ))}
@@ -176,8 +179,11 @@ export default function AdminParcel() {
           </ChipRow>
         </Field>
         <Field label="What happened?"><Input value={incNote} onChangeText={setIncNote} placeholder="e.g. Box crushed on arrival at depot" testID="inc-note" /></Field>
+        <Field label="Photo (optional)" hint="Evidence for the partner claim — camera or your photo library">
+          <PhotoAttach photos={incPhotos} onChange={setIncPhotos} max={1} testID="inc" />
+        </Field>
         <Text style={styles.sub}>Damaged / missing also updates the parcel status; the original tracking history is kept and the incident is logged for the partner.</Text>
-        <Button title="Record incident" icon="warning" variant="danger" onPress={() => run("inc", async () => { await courierRecordIncident(p.id, { type: incType, note: incNote }); setIncident(false); }, "Incident recorded")} loading={busy === "inc"} style={{ marginTop: spacing.md }} testID="inc-submit" />
+        <Button title="Record incident" icon="warning" variant="danger" onPress={() => run("inc", async () => { await courierRecordIncident(p.id, { type: incType, note: incNote, photo: incPhotos[0] || null }); setIncident(false); }, "Incident recorded")} loading={busy === "inc"} style={{ marginTop: spacing.md }} testID="inc-submit" />
       </Sheet>
     </View>
   );

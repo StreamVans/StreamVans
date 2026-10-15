@@ -74,6 +74,7 @@ class LoginInput(BaseModel):
 class ExceptionInput(BaseModel):
     type: str
     note: str = ""
+    photo: Optional[str] = None              # data URL from the camera / system Photo Picker (optional evidence)
 
 
 class ReceiveInput(BaseModel):
@@ -91,6 +92,7 @@ class ReportInput(BaseModel):
     barcode: str = ""
     type: str
     note: str = ""
+    photo: Optional[str] = None
 
 
 class StaffCreateInput(BaseModel):
@@ -229,12 +231,22 @@ async def _record(staff: dict, depot: dict, result: str, barcode: str, parcel: O
     return clean(doc)
 
 
+async def _exception(type_: str, note: str, photo: Optional[str], barcode: str) -> dict:
+    """Validated exception payload; the optional photo is stored in object storage (staff-only file) and kept as an id."""
+    if type_ not in EXCEPTION_TYPES:
+        raise HTTPException(400, "Invalid exception type")
+    exc = {"type": type_, "note": (note or "").strip(), "label": EXCEPTION_TYPES[type_]}
+    if photo:
+        exc["photoId"] = await courier._store_data_url(photo, f"receiving-{barcode or 'no-barcode'}", "receiving-photo", "receiving.jpg")
+    return exc
+
+
 async def _incident(staff: dict, parcel: dict, exc: dict):
     """Surface a receiving exception to admins (Alerts → incidents) WITHOUT changing the parcel's stage."""
     inc = {"id": courier.gen("INC"), "parcelId": parcel["id"], "barcode": parcel["barcode"], "batchId": parcel.get("batchId"),
            "roundId": parcel.get("roundId"), "type": "damaged" if exc["type"] == "damaged" else "other",
            "note": f"[Receiving · {EXCEPTION_TYPES.get(exc['type'], exc['type'])}] {exc.get('note') or ''}".strip(),
-           "photo": None, "by": f"depot:{staff['name']}", "at": now_iso(), "previousStatus": parcel.get("status"), "status": "open",
+           "photo": exc.get("photoId"), "by": f"depot:{staff['name']}", "at": now_iso(), "previousStatus": parcel.get("status"), "status": "open",
            "source": "receiving", "staffId": staff["id"], "depotId": staff["depotId"]}
     await db().courier_incidents.insert_one(inc)
     await courier._event("incident", f"{parcel['barcode']}: receiving exception — {EXCEPTION_TYPES.get(exc['type'], exc['type'])}", f"depot:{staff['name']}", parcel)
@@ -245,11 +257,7 @@ async def _receive(staff: dict, data: ReceiveInput) -> dict:
     if not code:
         raise HTTPException(400, "Empty barcode")
     depot = await _depot(staff["depotId"])
-    exc = None
-    if data.exception:
-        if data.exception.type not in EXCEPTION_TYPES:
-            raise HTTPException(400, "Invalid exception type")
-        exc = {"type": data.exception.type, "note": data.exception.note.strip(), "label": EXCEPTION_TYPES[data.exception.type]}
+    exc = await _exception(data.exception.type, data.exception.note, data.exception.photo, code) if data.exception else None
 
     # Offline replay: the same client scan must never create a second receipt.
     if data.clientRef:
@@ -506,12 +514,10 @@ async def receive_sync(data: SyncInput, staff=Depends(require_depot_staff)):
 
 @router.post("/exceptions")
 async def report_exception(data: ReportInput, staff=Depends(require_depot_staff)):
-    """Damaged / unreadable label / discrepancy — with or without a readable barcode. Never changes the parcel's stage."""
-    if data.type not in EXCEPTION_TYPES:
-        raise HTTPException(400, "Invalid exception type")
+    """Damaged / unreadable label / discrepancy — with or without a readable barcode (optional photo). Never changes the parcel's stage."""
     depot = await _depot(staff["depotId"])
-    exc = {"type": data.type, "note": data.note.strip(), "label": EXCEPTION_TYPES[data.type]}
     code = data.barcode.strip().upper()
+    exc = await _exception(data.type, data.note, data.photo, code)
     p = await _find_parcel(code, staff) if code else None
     if p and (p.get("depotId") or courier.DEFAULT_DEPOT["id"]) != depot["id"]:
         p = None

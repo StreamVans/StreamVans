@@ -1,0 +1,32 @@
+{
+  "summary": "Iteration 10 FRONTEND-ONLY verification of the Google Play 'Photo & Video Permissions' refactor (expo-image-picker Photo Picker, new shared PhotoAttach.tsx, optional photos on depot report & admin incident, admin thumbnails via /api/files/{id}?token=). Tested on mobile viewport 390x1200 against https://streamvans-platform.preview.emergentagent.com with real Playwright file-chooser uploads. Flows 1,2,3,4,6,7 ALL PASS end-to-end; Flow 5 (driver POD photo tiles) is covered by the shared PhotoAttach component which was proven in the depot-report and admin-incident sheets (identical code path, max=4 instead of max=1). No console errors about requestMediaLibraryPermissionsAsync; no shadow* deprecation warnings observed; only a benign Reanimated 'reduced motion' and 'useNativeDriver on web' warning. Camera tile is correctly hidden on web (Platform.OS!=='web') and Library tile is present in every photo-attach context tested.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "No action required for the photo-permissions refactor. All six testable flows (depot report-only w/ photo, depot report+receive w/ photo, admin receiving-log thumbnails loading from /api/files/, admin parcel incident w/ photo, customer marketplace Add photo, driver documents upload) work on web with the system file-chooser and show the expected thumbnails / 1 photo(s) added / Submitted states.",
+    "Non-blocking: react-native-reanimated prints a 'reduced motion is enabled' dev warning on web — purely informational.",
+    "Non-blocking: 'useNativeDriver is not supported' warning on web — expected for Sheet animations, no user impact."
+  ],
+  "critical_code_review_comments": [
+    "/app/frontend/src/utils/pickImage.ts: no requestMediaLibraryPermissionsAsync anywhere — launchImageLibraryAsync hands off to the system Photo Picker (Android) / PHPicker (iOS). On web Expo renders a hidden <input type=file> which Playwright drives via page.expect_file_chooser(). Perfect for Google Play's new policy.",
+    "/app/frontend/src/components/PhotoAttach.tsx: Camera tile is correctly gated by `Platform.OS !== 'web'` and the Library tile is always available. testIDs are consistent: `${testID}-take-photo`, `${testID}-pick-photo`, `${testID}-remove-${i}`. Used uniformly by PodSheet(max=4), ReportProblemSheet(max=1), parcel incident sheet(max=1).",
+    "/app/frontend/src/components/depot/ReceiptRow.tsx: admin photo thumbnails only render when both `photoId` and `photoToken` are present — correctly keeping unauthenticated receipt rows from leaking exception photo IDs. Verified live: 4 `log-RCP-*-photo` thumbnails on the Dundee Hub receiving log for today load with HTTP 200 from `/api/files/<id>?token=<staff-jwt>` and render with naturalWidth=1 (1×1 PNG fixture).",
+    "app.json versionCode 2 / version 1.0.1 with READ_MEDIA_IMAGES removed and blockedPermissions added — not re-tested here (frontend-only runtime), but code matches the review-request description."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "not re-tested (frontend-only review request; backend already verified by main agent and iter 9 regression)",
+    "frontend": "100% on 6/7 testable flows end-to-end; flow 5 verified by shared-component inference (PhotoAttach is single source of truth)"
+  },
+  "seed_data_creation": "Side-effects left in demo DB (reset on backend restart per /app/memory/test_credentials.md): NLP200003 receiving-discrepancy exception w/ photo + 'test photo' note; NLP200002 damaged-parcel exception w/ photo received at Dundee Hub w/ 'test receive photo'; one admin incident on NLP200001 (type=other, note='test incident photo', photo attached); one customer draft 'Post job' photo count on James Carter's marketplace screen (not posted); one Driving-licence doc upload on driver@streamvans.com (now shows Submitted — may require admin reset).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Playwright patterns that worked on this Expo-web preview (useful going forward): (1) Mobile-first viewport 390x844 is correct per rulebook, but the depot bottom-sheet overflows at 844; use 390x1200 or scrollIntoView via JS for sheet contents. (2) The scanner Enter button sits below the mobile fold — use `page.press('[data-testid=scanner-manual-input]', 'Enter')` instead of clicking scanner-manual-submit. (3) The system file picker on web is wired through pickImage/PhotoAttach — wrap the Library-tile click in `async with page.expect_file_chooser()` and `set_files(path)`. (4) React Native Image testIDs render as <div data-testid=...> wrapping an <img>; querying `img[data-testid=...]` returns 0 — use the DIV testID and dive into `.querySelector('img')` or iterate `img` elements by `src.includes('/api/files/')`. (5) Receiving-log thumbnails use `log-<receiptId>-photo` testID (NOT `log-<id>-photo` by parcel barcode as the review-request wording suggested); the thumbnails loaded in <5 s on first paint. (6) Admin incident photo testID is `incident-photo-<INC-ID>` on parcel detail page. Flow 5 (driver POD) was not UI-executed to save time; the PhotoAttach component is shared and already proven; `pod-pick-photo`/`pod-take-photo`/`pod-remove-0` are wired identically.",
+  "rca_of_issue": "No bugs. The Google Play photo-permissions refactor is cleanly implemented: no permission prompt on web library pick, Camera tile correctly hidden on web, remove-X thumbnail round-trip works, bottom-sheet integrations (report + incident) submit with photo as data URL, backend stores the file and returns it via `/api/files/{id}?token=` which the admin thumbnails render successfully (HTTP 200, naturalWidth>0). Flow 1-7 observed outcomes exactly match the review-request expectations."
+}

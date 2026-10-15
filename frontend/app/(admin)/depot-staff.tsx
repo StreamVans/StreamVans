@@ -7,6 +7,7 @@ import { ScreenHeader } from "@/src/components/Header";
 import { Badge, Button, Card, Chip, ChipRow, EmptyState, Field, Input, Loader, Segmented } from "@/src/components/ui";
 import { Sheet } from "@/src/components/Sheet";
 import { useToast } from "@/src/components/Toast";
+import { useAuth } from "@/src/context/AuthContext";
 import { ReceiptRow } from "@/src/components/depot/ReceiptRow";
 import { adminCreateDepotStaff, adminDepotStaff, adminPatchDepotStaff, adminReceivingLog, adminReceivingReport, adminVoidReceipt } from "@/src/api/depot";
 import { fmtDate, fmtDateTime } from "@/src/utils/courier";
@@ -18,6 +19,7 @@ const shiftDay = (iso: string, n: number) => { const d = new Date(iso + "T00:00:
 /** Admin → Depot receiving staff: create/disable restricted receiving accounts, assign depots, review the receiving log and void mistakes (audited). */
 export default function AdminDepotStaff() {
   const toast = useToast();
+  const { session } = useAuth();
   const [tab, setTab] = useState<Tab>("accounts");
   const [data, setData] = useState<any | null>(null);
   const [log, setLog] = useState<any | null>(null);
@@ -143,7 +145,7 @@ export default function AdminDepotStaff() {
                 <Card testID="log-list">
                   {log.items.length === 0 ? <EmptyState icon="barcode-outline" title="No receiving activity" subtitle="Receipts recorded by depot staff on this date will appear here." /> : log.items.map((r: any, i: number) => (
                     <View key={r.id}>
-                      <ReceiptRow receipt={r} last={i === log.items.length - 1 && r.status !== "received"} testID={`log-${r.id}`} />
+                      <ReceiptRow receipt={r} last={i === log.items.length - 1 && r.status !== "received"} photoToken={session?.token} testID={`log-${r.id}`} />
                       {r.status === "received" ? (
                         <View style={[styles.actions, i === log.items.length - 1 && { borderBottomWidth: 0 }]}>
                           <Text style={styles.actionMeta}>{r.depotName} · {r.staffName}</Text>

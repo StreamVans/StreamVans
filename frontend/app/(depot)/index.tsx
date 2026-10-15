@@ -13,7 +13,7 @@ import { ResultCard, ScanCard } from "@/src/components/depot/ResultCard";
 import { BayBoard } from "@/src/components/depot/BayBoard";
 import { ExpectedList } from "@/src/components/depot/ExpectedList";
 import { useAuth } from "@/src/context/AuthContext";
-import { depotBays, depotHome, depotLookup, depotReportException } from "@/src/api/depot";
+import { depotBays, depotHome, depotLookup, depotReportException, ReceiveException } from "@/src/api/depot";
 import { isNetworkError, queueReceipt, readReceiptQueue, receiveOrQueue, sortOrQueue } from "@/src/utils/offlineReceipts";
 import { fmtTime } from "@/src/utils/courier";
 import { colors, fonts, radius, spacing } from "@/src/theme/theme";
@@ -66,7 +66,7 @@ export default function DepotScanHome() {
     } finally { setBusy(false); }
   };
 
-  const confirm = async (exception?: { type: string; note: string } | null) => {
+  const confirm = async (exception?: ReceiveException | null) => {
     if (!card) return;
     setBusy(true);
     try {
@@ -109,11 +109,11 @@ export default function DepotScanHome() {
 
   const onDetected = (code: string) => { if (mode === "sort") sortNow(code); else lookupForReceive(code); };
 
-  const submitReport = async (type: string, note: string, alsoReceive: boolean) => {
-    if (alsoReceive) { await confirm({ type, note }); return; }
+  const submitReport = async (type: string, note: string, alsoReceive: boolean, photo: string | null) => {
+    if (alsoReceive) { await confirm({ type, note, photo }); return; }
     setBusy(true);
     try {
-      const r = await depotReportException(type, note, card?.code || "");
+      const r = await depotReportException(type, note, card?.code || "", photo);
       toast.show(r.message || "Reported", "success");
       setReport(false);
       setCard(null);

@@ -173,3 +173,8 @@ agent_communication:
       SESSION 5 (fork): server.py split into core.py + routes/*.py + seeds.py (thin server.py). Route table
       verified identical (194 pairs). testing_agent iteration 9 backend regression sweep: 57/57 PASS
       (tests/test_iter9_refactor_regression.py). theme.ts shadows migrated to boxShadow; tsc clean.
+    -agent: "main"
+    -message: |
+      SESSION 5b: Google Play Photo/Video permissions compliance — READ_MEDIA_* removed + blockedPermissions,
+      pickImage() uses Photo Picker without media-library permission, PhotoAttach shared component, optional photo
+      on depot report + admin incident (backend depot_staff.py). versionCode 2 / 1.0.1. iteration_10 frontend PASS.
