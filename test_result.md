@@ -168,3 +168,8 @@ agent_communication:
       NOTE: hosted Stripe Checkout cannot be completed headlessly — verify the session/URL is created and
       the pre/post-payment UI + status polling behave; do NOT fail on inability to complete card entry.
       SendGrid LIVE ✅, Google Calendar configured ✅. Creds in /app/memory/test_credentials.md.
+    -agent: "main"
+    -message: |
+      SESSION 5 (fork): server.py split into core.py + routes/*.py + seeds.py (thin server.py). Route table
+      verified identical (194 pairs). testing_agent iteration 9 backend regression sweep: 57/57 PASS
+      (tests/test_iter9_refactor_regression.py). theme.ts shadows migrated to boxShadow; tsc clean.

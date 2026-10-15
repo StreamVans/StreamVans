@@ -8,6 +8,7 @@ import { colors, fonts, spacing } from "@/src/theme/theme";
 /** Visual meta for a receiving record (server receipt or local queued scan). */
 export const RECEIPT_META: Record<string, { label: string; color: string; bg: string; icon: string }> = {
   received: { label: "Received", color: colors.success, bg: colors.successTint, icon: "checkmark-circle" },
+  sorted: { label: "Sorted", color: colors.brand, bg: colors.brandTint, icon: "git-branch" },
   voided: { label: "Voided", color: colors.textSecondary, bg: colors.surfaceSubtle, icon: "remove-circle" },
   exception: { label: "Exception", color: colors.error, bg: colors.errorTint, icon: "alert-circle" },
   queued: { label: "Queued · not yet confirmed", color: colors.warning, bg: colors.warningTint, icon: "cloud-upload-outline" },
@@ -19,6 +20,7 @@ export function receiptMeta(r: any) {
     if (r.result === "other_depot") return { ...RECEIPT_META.exception, label: "Other depot" };
     return { ...RECEIPT_META.exception, label: r.exceptionLabel || "Exception" };
   }
+  if (r.status === "sorted" && r.result === "received_sorted") return { ...RECEIPT_META.sorted, label: "Received & sorted" };
   return RECEIPT_META[r.status] || RECEIPT_META.exception;
 }
 

@@ -24,7 +24,7 @@ _SINGLE_ITEM_WORDS = ("courier", "single")
 
 SERVICES: List[Dict[str, Any]] = [
     {"key": "removals", "name": "Home & Office Removals", "short": "Furniture and belongings",
-     "description": "House, flat and office moves with insured movers. Goods in Transit cover up to £10,000 on every job.",
+     "description": "House, flat and office moves with insured movers. Goods in Transit cover up to £20,000 on every job.",
      "icon": "home", "category": "Removals", "instant": True,
      "collects": ["addresses", "stops", "datetime", "items", "loadSize", "access", "photos", "contact"]},
     {"key": "single_item", "name": "Single-Item Delivery", "short": "One bulky item, collected and delivered",

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { usePolling } from "@/src/hooks/use-polling";
@@ -8,7 +8,7 @@ import { Badge, Button, Card, Chip, ChipRow, EmptyState, Field, Input, Loader, S
 import { Sheet } from "@/src/components/Sheet";
 import { useToast } from "@/src/components/Toast";
 import { ReceiptRow } from "@/src/components/depot/ReceiptRow";
-import { adminCreateDepotStaff, adminDepotStaff, adminPatchDepotStaff, adminReceivingLog, adminVoidReceipt } from "@/src/api/depot";
+import { adminCreateDepotStaff, adminDepotStaff, adminPatchDepotStaff, adminReceivingLog, adminReceivingReport, adminVoidReceipt } from "@/src/api/depot";
 import { fmtDate, fmtDateTime } from "@/src/utils/courier";
 import { colors, fonts, radius, spacing } from "@/src/theme/theme";
 
@@ -28,6 +28,31 @@ export default function AdminDepotStaff() {
   const [voiding, setVoiding] = useState<any | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reportText, setReportText] = useState<string | null>(null);
+  const [reportBusy, setReportBusy] = useState(false);
+
+  const openReport = async () => {
+    setReportBusy(true);
+    try {
+      const r = await adminReceivingReport(date || undefined, depotFilter || undefined);
+      setReportText(r.text);
+    } catch (e: any) { toast.show(e.message || "Could not build the report", "error"); }
+    finally { setReportBusy(false); }
+  };
+
+  const shareReport = async () => {
+    if (!reportText) return;
+    if (Platform.OS === "web") {
+      try {
+        if (typeof navigator !== "undefined" && (navigator as any).share) { await (navigator as any).share({ title: "Depot receiving report", text: reportText }); return; }
+        await (navigator as any).clipboard.writeText(reportText);
+        toast.show("Report copied to clipboard", "success");
+      } catch { toast.show("Could not copy — select the text and copy it manually", "error"); }
+      return;
+    }
+    try { await Share.share({ message: reportText, title: "Depot receiving report" }); }
+    catch (e: any) { toast.show(e.message || "Share cancelled", "info"); }
+  };
 
   const load = useCallback(() => {
     adminDepotStaff().then(setData).catch(() => toast.show("Could not load accounts", "error"));
@@ -106,11 +131,12 @@ export default function AdminDepotStaff() {
             </ChipRow>
             {!log ? <Loader /> : (
               <>
+                <Button title="Share end-of-day report" icon="share-social" variant="outline" onPress={openReport} loading={reportBusy} testID="log-report" />
                 <View style={{ gap: spacing.sm }}>
                   {log.summary.filter((s: any) => !depotFilter || s.depotId === depotFilter).map((s: any) => (
                     <View key={s.depotId} style={styles.sum} testID={`log-sum-${s.depotId}`}>
                       <Text style={styles.sumName}>{s.depotName}</Text>
-                      <Text style={styles.sumVal}><Text style={styles.sumBig}>{s.received}</Text> received · {s.staff} staff · {s.exceptions} exception{s.exceptions === 1 ? "" : "s"}{s.voided ? ` · ${s.voided} voided` : ""}</Text>
+                      <Text style={styles.sumVal}><Text style={styles.sumBig}>{s.received}</Text> received · <Text style={styles.sumBig}>{s.sorted ?? 0}</Text> sorted · {s.staff} staff · {s.exceptions} exception{s.exceptions === 1 ? "" : "s"}{s.voided ? ` · ${s.voided} voided` : ""}</Text>
                     </View>
                   ))}
                 </View>
@@ -162,6 +188,14 @@ export default function AdminDepotStaff() {
         <Field label="Reason *"><Input value={reason} onChangeText={setReason} placeholder="e.g. wrong parcel scanned" autoFocus testID="void-reason" /></Field>
         <Button title="Void receipt" icon="backspace" variant="danger" onPress={doVoid} loading={busy} disabled={reason.trim().length < 3} testID="void-confirm" />
       </Sheet>
+
+      <Sheet visible={reportText !== null} onClose={() => setReportText(null)} title="End-of-day receiving report" testID="report-sheet">
+        <View style={styles.reportBox}>
+          <Text style={styles.reportText} selectable testID="report-text">{reportText}</Text>
+        </View>
+        <Button title={Platform.OS === "web" ? "Copy report" : "Share report"} icon={Platform.OS === "web" ? "copy" : "share-social"} onPress={shareReport} testID="report-share" />
+        <Text style={styles.info}>Per depot and per staff member: received, sorted, exceptions, voided and manifest completion. Figures only — no customer or financial data.</Text>
+      </Sheet>
     </View>
   );
 }
@@ -184,4 +218,6 @@ const styles = StyleSheet.create({
   voidBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, minHeight: 32, borderRadius: radius.pill, backgroundColor: colors.errorTint },
   voidText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.error },
   voidCode: { fontFamily: fonts.display, fontSize: 20, color: colors.text, letterSpacing: 0.5, marginBottom: spacing.xs },
+  reportBox: { backgroundColor: colors.bg, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.md, borderWidth: 1, borderColor: colors.border },
+  reportText: { fontFamily: fonts.medium, fontSize: 13, color: colors.text, lineHeight: 19 },
 });

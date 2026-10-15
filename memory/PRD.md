@@ -1,3 +1,20 @@
+## SESSION 5 UPDATE — Backend split into routers + boxShadow migration (June 2026)
+
+- `server.py` (3,656 lines) → thin entry point (~90 lines: app, router mounting, bind() calls, CORS, startup/shutdown).
+  Shared config / Mongo client / pydantic models / auth deps / helpers → `backend/core.py` (no routes).
+  Endpoints → `backend/routes/{public,gcalendar,bookings,payments,drivers,uploads,jobs,customers,admin}.py`
+  (each `from core import *`, `router = APIRouter(prefix="/api")`). Seeds, demo tagging, verification backfill,
+  reminder loop → `backend/seeds.py`. courier.py / depot_staff.py / push.py / messaging.py unchanged.
+  Verified route table identical pre/post (194 path+method pairs, no shadowing); testing_agent 57/57 regression PASS
+  (`tests/test_iter9_refactor_regression.py` — re-run after any server change). `server.db` / `server.now_iso` /
+  `server._send_day_before_reminders` re-exported for in-process tests.
+- Known pytest drift (not regressions): 3 tests in test_streamvans_api / test_new_features use the real admin login
+  which hides demo rows; test_create_booking_success uses a fixed 2026-09-05 slot already occupied in the dev DB.
+- Frontend: `src/theme/theme.ts` `shadow.{card,soft,lifted}` now use CSS `boxShadow` strings (RN 0.76+/web) instead of
+  deprecated shadow*/elevation props; removed unsupported `backgroundColor` from expo-status-bar in `_layout.tsx` → `tsc` clean.
+
+---
+
 ## SESSION 4 UPDATE — Parcel Receiving Staff role (June 2026)
 
 New restricted role for warehouse staff who scan incoming parcels and record receipt at ONE assigned depot.
@@ -96,7 +113,7 @@ from drivers. Content/branding copied from streamvans.com (source of truth).
 StreamVans Ltd · ☎ 01382 699 500 · WhatsApp +44 7555 707685 · info@streamvans.com ·
 Trading: Dundee · Reg. office: 66 Paul Street, London EC2A 4NA · Co. No. 17031132 ·
 Brand: royal blue + navy (green=confirm, orange=driver). 5% commission / 95% driver. Deposit model.
-Insurance: GIT £10,000, Cargo £15,000/load, Public Liability £5m.
+Insurance: GIT £20,000 (removals), Cargo £15,000/load, Public Liability £5m, Employers' Liability £10m.
 
 ## Architecture
 - Frontend: Expo Router (React Native). Route groups: (auth), (customer), (driver), (admin) + shared /legal/[slug].

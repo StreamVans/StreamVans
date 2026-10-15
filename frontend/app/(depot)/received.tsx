@@ -41,7 +41,7 @@ export default function DepotReceived() {
 
   if (!day) return <View style={{ flex: 1, backgroundColor: colors.bg }}><ScreenHeader title="Received today" /><Loader /></View>;
 
-  const items: any[] = (day.items || []).filter((r: any) => filter === "all" ? true : filter === "me" ? r.byMe && r.status === "received" : r.status === "exception" || r.exception);
+  const items: any[] = (day.items || []).filter((r: any) => filter === "all" ? true : filter === "me" ? r.byMe && ["received", "sorted"].includes(r.status) : r.status === "exception" || r.exception);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -56,11 +56,12 @@ export default function DepotReceived() {
           <View style={[styles.kpi, { borderColor: colors.brand }]} testID="received-kpi-me">
             <Text style={styles.kpiLabel}>Received by me</Text>
             <Text style={[styles.kpiValue, { color: colors.brand }]}>{day.receivedByMe}</Text>
+            <Text style={styles.kpiHint}>{day.sortedByMe ?? 0} sorted by me</Text>
           </View>
           <View style={styles.kpi} testID="received-kpi-depot">
             <Text style={styles.kpiLabel}>Depot total</Text>
             <Text style={styles.kpiValue}>{day.depotTotal}</Text>
-            <Text style={styles.kpiHint}>all staff at {day.depot?.name || "this depot"}</Text>
+            <Text style={styles.kpiHint}>{day.sortedTotal ?? 0} sorted · all staff at {day.depot?.name || "this depot"}</Text>
           </View>
         </View>
 
@@ -74,6 +75,7 @@ export default function DepotReceived() {
             {queue.map((q, i) => (
               <View key={q.clientRef} style={[styles.qrow, i === queue.length - 1 && { borderBottomWidth: 0 }]} testID={`queued-${q.barcode}`}>
                 <Text style={styles.qcode}>{q.barcode}</Text>
+                {q.action === "sort" ? <Text style={styles.qexc}>sort</Text> : null}
                 {q.exception ? <Text style={styles.qexc}>⚠ {q.exception.type.replace("_", " ")}</Text> : null}
                 <Text style={styles.qtime}>{fmtTime(new Date(q.at).toISOString())}</Text>
               </View>

@@ -227,4 +227,83 @@ def test_admin_manages_accounts_and_voids_with_audit(admin, batch):
     look = httpx.get(f"{BASE}/depot/lookup", params={"barcode": batch["codes"][0]}, headers=_h(httpx.post(f"{BASE}/depot/login", json=DEPOT, timeout=20).json()["token"]), timeout=20).json()
     assert look["result"] == "receivable"
     summary = next(s for s in log["summary"] if s["depotId"] == "DEP-DUNDEE")
-    assert {"received", "exceptions", "staff", "voided"} <= set(summary.keys())
+    assert {"received", "exceptions", "staff", "voided", "sorted"} <= set(summary.keys())
+
+
+# ---------------------------------------------------------------- sort scan · expected list · shift report
+def test_sort_scan_receives_and_sorts_in_one(staff, admin, batch):
+    """A sort scan on an 'expected' parcel receives + sorts it; a second sort scan says Already sorted; bays update live."""
+    tag = uuid.uuid4().hex[:6].upper()
+    bid = httpx.post(f"{BASE}/courier/batches", json={"partnerId": httpx.get(f"{BASE}/courier/partners", headers=admin).json()[0]["id"], "depotId": "DEP-DUNDEE", "deliveryDate": "2026-12-02", "reference": f"SRT-{tag}"}, headers=admin, timeout=20).json()["id"]
+    codes = [f"SRT{tag}01", f"SRT{tag}02"]
+    httpx.post(f"{BASE}/courier/batches/{bid}/parcels/import", json={"csvText": "barcode,recipient,address,postcode\n" + "\n".join(f"{c},T,1 St,DD2 1AA" for c in codes)}, headers=admin, timeout=20)
+    try:
+        bays0 = httpx.get(f"{BASE}/depot/bays", headers=staff, timeout=20).json()
+        bay0 = next(b for b in bays0["bays"] if b["id"] == "AREA-DUNDEE")
+        # expected → sort scan receives AND sorts
+        r = httpx.post(f"{BASE}/depot/sort", json={"barcode": codes[0], "clientRef": f"s-{tag}-1", "action": "sort"}, headers=staff, timeout=20).json()
+        assert r["result"] == "received_sorted" and r["bay"]["id"] == "AREA-DUNDEE" and r["parcel"]["status"] == "sorted"
+        assert r["receipt"]["staffId"] and r["receipt"]["depotId"] == "DEP-DUNDEE" and r["receipt"]["sortingBay"] == r["bay"]["name"]
+        # received → sort scan sorts only
+        assert httpx.post(f"{BASE}/depot/receive", json={"barcode": codes[1]}, headers=staff, timeout=20).json()["result"] == "received"
+        r2 = httpx.post(f"{BASE}/depot/sort", json={"barcode": codes[1], "action": "sort"}, headers=staff, timeout=20).json()
+        assert r2["result"] == "sorted"
+        # duplicates: sort again → already_sorted w/ original time; receive again → already_received
+        again = httpx.post(f"{BASE}/depot/sort", json={"barcode": codes[0], "action": "sort"}, headers=staff, timeout=20).json()
+        assert again["result"] == "already_sorted" and again["originalAt"] and again["bay"]["name"] == r["bay"]["name"]
+        assert httpx.post(f"{BASE}/depot/receive", json={"barcode": codes[0]}, headers=staff, timeout=20).json()["result"] == "already_received"
+        # idempotent offline replay of the sort scan (same clientRef)
+        rep = httpx.post(f"{BASE}/depot/receive/sync", json={"scans": [{"barcode": codes[0], "clientRef": f"s-{tag}-1", "action": "sort"}]}, headers=staff, timeout=20).json()
+        assert rep["results"][0]["result"] == "already_sorted"
+        # live bay board moved both parcels into the bay; daily counts have sorted figures
+        bays1 = httpx.get(f"{BASE}/depot/bays", headers=staff, timeout=20).json()
+        bay1 = next(b for b in bays1["bays"] if b["id"] == "AREA-DUNDEE")
+        assert bay1["sorted"] == bay0["sorted"] + 2 and bay1["awaiting"] == bay0["awaiting"]
+        day = httpx.get(f"{BASE}/depot/received", headers=staff, timeout=20).json()
+        assert day["sortedByMe"] >= 2 and day["sortedTotal"] >= day["sortedByMe"]
+        assert day["receivedByMe"] == day["depotTotal"] or day["receivedByMe"] <= day["depotTotal"]
+        # a parcel already on a route can't be sorted
+        assert httpx.post(f"{BASE}/depot/sort", json={"barcode": "NLP100001", "action": "sort"}, headers=staff, timeout=20).json()["result"] in ("not_sortable", "already_received")
+        # sorting is a receiving-stage action only — admin token can't use it, depot token can't touch admin sort tools
+        assert httpx.post(f"{BASE}/depot/sort", json={"barcode": codes[0]}, headers=admin, timeout=20).status_code == 403
+    finally:
+        import asyncio
+        import motor.motor_asyncio as m
+        from dotenv import load_dotenv
+        load_dotenv("/app/backend/.env")
+
+        async def _clean():
+            db = m.AsyncIOMotorClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+            await db.courier_parcels.delete_many({"batchId": bid})
+            await db.courier_receipts.delete_many({"batchId": bid})
+            await db.courier_events.delete_many({"batchId": bid})
+            await db.courier_batches.delete_one({"id": bid})
+        asyncio.run(_clean())
+
+
+def test_expected_list_tracks_manifest_completion(staff, batch):
+    exp = httpx.get(f"{BASE}/depot/expected", headers=staff, timeout=20).json()
+    assert {"date", "depot", "manifests", "totals"} <= set(exp.keys())
+    for mf in exp["manifests"]:
+        assert {"batchId", "reference", "partnerName", "expected", "received", "remaining", "complete"} <= set(mf.keys())
+        assert mf["received"] + mf["remaining"] == mf["expected"]
+        assert mf["complete"] == (mf["expected"] > 0 and mf["remaining"] == 0)
+    home = httpx.get(f"{BASE}/depot/home", headers=staff, timeout=20).json()
+    assert home["expected"]["totals"] == exp["totals"] and "sortedByMe" in home
+
+
+def test_admin_shift_report_text(admin, staff):
+    r = httpx.get(f"{BASE}/admin/receiving/report", headers=admin, timeout=20)
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert rep["date"] and isinstance(rep["depots"], list) and rep["text"].startswith("StreamVans — Depot receiving report")
+    dundee = next(d for d in rep["depots"] if d["depotId"] == "DEP-DUNDEE")
+    assert {"received", "sorted", "exceptions", "voided", "staff", "manifests"} <= set(dundee.keys())
+    assert "DUNDEE HUB" in rep["text"] and "Received " in rep["text"] and "Sorted " in rep["text"]
+    for s in dundee["staff"]:
+        assert s["staffName"] and "firstAt" in s and "lastAt" in s
+        assert s["staffName"] in rep["text"]
+    # no money / customer fields anywhere in the report payload
+    assert not any(k in rep["text"].lower() for k in ("£", "payout", "commission", "recipient"))
+    # receiving staff cannot pull the report
+    assert httpx.get(f"{BASE}/admin/receiving/report", headers=staff, timeout=20).status_code in (401, 403)

@@ -41,7 +41,8 @@ export default function AboutScreen() {
         <Card>
           <Row label="Goods in Transit (removals)" value={COMPANY.insurance.goodsInTransit} />
           <Row label="Cargo cover (logistics)" value={COMPANY.insurance.cargo} />
-          <Row label="Public Liability" value={COMPANY.insurance.publicLiability} last />
+          <Row label="Public Liability" value={COMPANY.insurance.publicLiability} />
+          <Row label="Employers' Liability" value={COMPANY.insurance.employersLiability} last />
         </Card>
 
         <SectionTitle title="Policies" />

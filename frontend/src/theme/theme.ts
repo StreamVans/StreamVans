@@ -70,28 +70,12 @@ export const fonts = {
 
 export const fontSize = { xs: 11, sm: 13, base: 15, md: 16, lg: 18, xl: 22, xxl: 28, xxxl: 34 };
 
+// CSS-style box shadows (RN 0.76+ / New Architecture; also what react-native-web expects —
+// the legacy shadow* props log deprecation warnings on web). Navy #0A2540 at low alpha.
 export const shadow = {
-  card: {
-    shadowColor: "#0A2540",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 14,
-    elevation: 3,
-  },
-  soft: {
-    shadowColor: "#0A2540",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  lifted: {
-    shadowColor: "#0A2540",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.16,
-    shadowRadius: 24,
-    elevation: 8,
-  },
+  card: { boxShadow: "0px 4px 14px rgba(10, 37, 64, 0.08)" },
+  soft: { boxShadow: "0px 2px 8px rgba(10, 37, 64, 0.06)" },
+  lifted: { boxShadow: "0px 10px 24px rgba(10, 37, 64, 0.16)" },
 };
 
 export const theme = { colors, gradients, spacing, radius, fonts, fontSize, shadow };

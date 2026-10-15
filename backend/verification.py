@@ -11,7 +11,7 @@ DOC_TYPES: List[Dict[str, Any]] = [
     {"key": "licence", "label": "Driving licence", "hint": "Front of your photocard licence", "required": True, "expires": True},
     {"key": "id_right_to_work", "label": "Photo ID / right to work", "hint": "Passport, BRP or share code letter", "required": True, "expires": False},
     {"key": "insurance", "label": "Hire & reward insurance", "hint": "Certificate showing hire & reward cover", "required": True, "expires": True},
-    {"key": "goods_in_transit", "label": "Goods in transit insurance", "hint": "Minimum £10,000 cover", "required": True, "expires": True},
+    {"key": "goods_in_transit", "label": "Goods in transit insurance", "hint": "Minimum £20,000 cover", "required": True, "expires": True},
     {"key": "public_liability", "label": "Public liability insurance", "hint": "Certificate / schedule page", "required": True, "expires": True},
     {"key": "mot", "label": "MOT certificate", "hint": "Current MOT for the delivery vehicle", "required": True, "expires": True},
     {"key": "vehicle_photo", "label": "Vehicle photos", "hint": "Front + side showing the registration", "required": True, "expires": False},

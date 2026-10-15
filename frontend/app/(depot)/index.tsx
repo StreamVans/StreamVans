@@ -4,57 +4,53 @@ import { router } from "expo-router";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { usePolling } from "@/src/hooks/use-polling";
 import { BrandHeader } from "@/src/components/BrandHeader";
-import { Badge, Button, Card } from "@/src/components/ui";
+import { Card, Segmented } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
 import { BarcodeScanner, ScanStatus } from "@/src/components/courier/BarcodeScanner";
 import { ReceiptRow } from "@/src/components/depot/ReceiptRow";
 import { ReportProblemSheet } from "@/src/components/depot/ReportProblemSheet";
+import { ResultCard, ScanCard } from "@/src/components/depot/ResultCard";
+import { BayBoard } from "@/src/components/depot/BayBoard";
+import { ExpectedList } from "@/src/components/depot/ExpectedList";
 import { useAuth } from "@/src/context/AuthContext";
-import { depotHome, depotLookup, depotReportException } from "@/src/api/depot";
-import { isNetworkError, queueReceipt, readReceiptQueue, receiveOrQueue } from "@/src/utils/offlineReceipts";
+import { depotBays, depotHome, depotLookup, depotReportException } from "@/src/api/depot";
+import { isNetworkError, queueReceipt, readReceiptQueue, receiveOrQueue, sortOrQueue } from "@/src/utils/offlineReceipts";
 import { fmtTime } from "@/src/utils/courier";
 import { colors, fonts, radius, spacing } from "@/src/theme/theme";
 
-type Card_ =
-  | { kind: "loading"; code: string }
-  | { kind: "ready"; code: string; data: any }        // lookup ok → confirm receipt
-  | { kind: "done"; code: string; data: any }         // receipt recorded
-  | { kind: "issue"; code: string; data: any }        // already received / unknown / other depot / not receivable
-  | { kind: "queued"; code: string; n: number };
-
+type Mode = "receive" | "sort";
 const longDate = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-const ISSUE: Record<string, { title: string; color: string; bg: string; icon: string }> = {
-  already_received: { title: "Already received", color: colors.warning, bg: colors.warningTint, icon: "copy" },
-  unknown: { title: "Unknown barcode", color: colors.error, bg: colors.errorTint, icon: "help-circle" },
-  other_depot: { title: "Belongs to another depot", color: colors.error, bg: colors.errorTint, icon: "swap-horizontal" },
-  not_receivable: { title: "Can't be received", color: colors.error, bg: colors.errorTint, icon: "close-circle" },
-  error: { title: "Something went wrong", color: colors.error, bg: colors.errorTint, icon: "alert-circle" },
-};
 
-/** Parcel Receiving Staff → Scan (home): who/where/when, one big scan action, today's counts and recent activity. */
+/** Parcel Receiving Staff → Scan (home). Two modes: Receive (scan → confirm → bay) and Sort (rapid scan → bay, live bay board). */
 export default function DepotScanHome() {
   const { profile } = useAuth();
   const toast = useToast();
+  const [mode, setMode] = useState<Mode>("receive");
   const [home, setHome] = useState<any | null>(null);
+  const [bays, setBays] = useState<any | null>(null);
   const [offline, setOffline] = useState(false);
   const [queued, setQueued] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [open, setOpen] = useState(false);
   const [scanStatus, setScanStatus] = useState<ScanStatus>(null);
-  const [card, setCard] = useState<Card_ | null>(null);
+  const [card, setCard] = useState<ScanCard | null>(null);
+  const [lastBay, setLastBay] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(false);
   const reopen = useRef<any>(null);
 
   const load = useCallback(() => {
-    depotHome().then((h) => { setHome(h); setOffline(false); }).catch((e) => { if (isNetworkError(e)) setOffline(true); setHome((h: any) => h ?? null); });
+    depotHome().then((h) => { setHome(h); setOffline(false); }).catch((e) => { if (isNetworkError(e)) setOffline(true); });
+    depotBays().then(setBays).catch(() => {});
     readReceiptQueue().then((q) => setQueued(q.length)).catch(() => {});
   }, []);
   usePolling(load, 20000);
 
   const startScan = () => { if (reopen.current) clearTimeout(reopen.current); setScanStatus(null); setOpen(true); };
+  const switchMode = (m: Mode) => { setMode(m); setCard(null); setScanStatus(null); setLastBay(undefined); };
 
-  const onDetected = async (code: string) => {
+  // ---- Receive mode: look up first, then confirm ----
+  const lookupForReceive = async (code: string) => {
     setOpen(false);
     setCard({ kind: "loading", code });
     setBusy(true);
@@ -80,12 +76,38 @@ export default function DepotScanHome() {
         setCard({ kind: "done", code: card.code, data: r });
         setScanStatus({ code: card.code, tone: "ok", text: `Received · Bay: ${r.parcel?.sortingBay || r.parcel?.areaCode || "—"} · ${fmtTime(r.receipt?.at)}` });
         load();
-        // Back to scanning quickly on a device; on web the staff taps "Scan next".
         if (Platform.OS !== "web") reopen.current = setTimeout(() => setOpen(true), 1400);
       } else setCard({ kind: "issue", code: card.code, data: r });
     } catch (e: any) { toast.show(e.message || "Could not record receipt", "error"); }
     finally { setBusy(false); setReport(false); }
   };
+
+  // ---- Sort mode: scan → bay immediately; scanner stays open for the next parcel ----
+  const sortNow = async (code: string) => {
+    const upper = code.toUpperCase();
+    setCard({ kind: "loading", code: upper });
+    try {
+      const r = await sortOrQueue(code);
+      if (r.result === "queued") {
+        setQueued(r.queued);
+        setCard({ kind: "queued", code: upper, n: r.queued });
+        setScanStatus({ code: upper, tone: "warn", text: "Saved offline — bay confirmed when back online" });
+      } else if (r.result === "sorted" || r.result === "received_sorted") {
+        setCard({ kind: "sorted", code: upper, data: r });
+        setLastBay(r.bay?.id ?? null);
+        setScanStatus({ code: upper, tone: "ok", text: `→ ${r.bay?.name || "bay"}${r.result === "received_sorted" ? " · received & sorted" : ""}` });
+        load();
+      } else {
+        setCard({ kind: "issue", code: upper, data: r });
+        setScanStatus({ code: upper, tone: r.result === "already_sorted" ? "warn" : "error", text: r.message || "Could not sort" });
+      }
+    } catch (e: any) {
+      setCard({ kind: "issue", code: upper, data: { result: "error", message: e.message || "Sort failed" } });
+      setScanStatus({ code: upper, tone: "error", text: e.message || "Sort failed" });
+    }
+  };
+
+  const onDetected = (code: string) => { if (mode === "sort") sortNow(code); else lookupForReceive(code); };
 
   const submitReport = async (type: string, note: string, alsoReceive: boolean) => {
     if (alsoReceive) { await confirm({ type, note }); return; }
@@ -103,6 +125,7 @@ export default function DepotScanHome() {
   const first = (home?.staff?.name || profile?.name || "there").split(" ")[0];
   const depotName = home?.depot?.name || profile?.depotName || "your depot";
   const date = home?.date || new Date().toISOString().slice(0, 10);
+  const isSort = mode === "sort";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -130,36 +153,42 @@ export default function DepotScanHome() {
           </Pressable>
         ) : null}
 
-        <Pressable onPress={startScan} style={({ pressed }) => [styles.scanBtn, pressed && { opacity: 0.9 }]} accessibilityRole="button" accessibilityLabel="Scan and receive parcel" testID="depot-scan">
-          <Ionicons name="barcode" size={44} color={colors.onBrand} />
-          <Text style={styles.scanTitle}>Scan &amp; Receive Parcel</Text>
-          <Text style={styles.scanSub}>Camera or type the barcode · confirms receipt at {depotName}</Text>
+        <Segmented<Mode> options={[{ key: "receive", label: "Receive" }, { key: "sort", label: "Sort" }]} value={mode} onChange={switchMode} testID="depot-mode" />
+
+        <Pressable onPress={startScan} style={({ pressed }) => [styles.scanBtn, isSort && styles.scanBtnSort, pressed && { opacity: 0.9 }]} accessibilityRole="button" accessibilityLabel={isSort ? "Scan and sort parcel" : "Scan and receive parcel"} testID="depot-scan">
+          <Ionicons name={isSort ? "git-branch" : "barcode"} size={44} color={colors.onBrand} />
+          <Text style={styles.scanTitle}>{isSort ? "Scan & Sort Parcel" : "Scan & Receive Parcel"}</Text>
+          <Text style={styles.scanSub}>{isSort ? "Keep scanning — each parcel shows its bay instantly (receives it too if needed)" : `Camera or type the barcode · confirms receipt at ${depotName}`}</Text>
         </Pressable>
 
         <View style={styles.kpis}>
           <View style={styles.kpi} testID="depot-kpi-me">
-            <Text style={styles.kpiLabel}>Received by me</Text>
-            <Text style={styles.kpiValue}>{home?.receivedByMe ?? "—"}</Text>
+            <Text style={styles.kpiLabel}>{isSort ? "Sorted by me" : "Received by me"}</Text>
+            <Text style={styles.kpiValue}>{home ? (isSort ? home.sortedByMe : home.receivedByMe) : "—"}</Text>
             <Text style={styles.kpiHint}>today</Text>
           </View>
           <View style={styles.kpi} testID="depot-kpi-depot">
             <Text style={styles.kpiLabel}>Depot total</Text>
-            <Text style={styles.kpiValue}>{home?.depotTotal ?? "—"}</Text>
-            <Text style={styles.kpiHint}>{home?.exceptions ? `${home.exceptions} exception${home.exceptions === 1 ? "" : "s"}` : "no exceptions"}</Text>
+            <Text style={styles.kpiValue}>{home ? (isSort ? home.sortedTotal : home.depotTotal) : "—"}</Text>
+            <Text style={styles.kpiHint}>{isSort ? `${bays?.awaitingTotal ?? 0} awaiting sort` : home?.exceptions ? `${home.exceptions} exception${home.exceptions === 1 ? "" : "s"}` : "no exceptions"}</Text>
           </View>
         </View>
 
         {card ? <ResultCard card={card} depotName={depotName} busy={busy} onConfirm={() => confirm(null)} onReport={() => setReport(true)} onNext={startScan} onDismiss={() => setCard(null)} /> : null}
 
-        <Card testID="depot-recent">
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.xs }}>
-            <Text style={styles.section}>Recent receiving activity</Text>
-            <Pressable onPress={() => router.push("/(depot)/received" as any)} hitSlop={8} accessibilityRole="link" testID="depot-see-all"><Text style={styles.link}>See all</Text></Pressable>
-          </View>
-          {!home ? <Text style={styles.empty}>Loading…</Text>
-            : home.recent.length === 0 ? <Text style={styles.empty}>Nothing received yet today. Scan the first parcel to get going.</Text>
-              : home.recent.map((r: any, i: number) => <ReceiptRow key={r.id} receipt={r} last={i === home.recent.length - 1} testID={`recent-${r.id}`} />)}
-        </Card>
+        {isSort ? <BayBoard data={bays} highlightBayId={lastBay} /> : <ExpectedList data={home?.expected ?? null} />}
+
+        {!isSort ? (
+          <Card testID="depot-recent">
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.xs }}>
+              <Text style={styles.section}>Recent receiving activity</Text>
+              <Pressable onPress={() => router.push("/(depot)/received" as any)} hitSlop={8} accessibilityRole="link" testID="depot-see-all"><Text style={styles.link}>See all</Text></Pressable>
+            </View>
+            {!home ? <Text style={styles.empty}>Loading…</Text>
+              : home.recent.length === 0 ? <Text style={styles.empty}>Nothing received yet today. Scan the first parcel to get going.</Text>
+                : home.recent.map((r: any, i: number) => <ReceiptRow key={r.id} receipt={r} last={i === home.recent.length - 1} testID={`recent-${r.id}`} />)}
+          </Card>
+        ) : null}
 
         <Pressable onPress={() => { setCard(null); setReport(true); }} style={styles.problemLink} accessibilityRole="button" testID="depot-report-nobarcode">
           <Ionicons name="flag-outline" size={16} color={colors.textSecondary} />
@@ -167,86 +196,16 @@ export default function DepotScanHome() {
         </Pressable>
       </ScrollView>
 
-      <BarcodeScanner visible={open} title="Scan & receive" hint={`Receiving at ${depotName} — one parcel at a time`} continuous={false} status={scanStatus} onDetected={onDetected} onClose={() => setOpen(false)} />
+      <BarcodeScanner
+        visible={open}
+        title={isSort ? "Scan & sort" : "Scan & receive"}
+        hint={isSort ? `Sorting at ${depotName} — the bay appears below after each scan` : `Receiving at ${depotName} — one parcel at a time`}
+        continuous={isSort}
+        status={scanStatus}
+        onDetected={onDetected}
+        onClose={() => setOpen(false)}
+      />
       <ReportProblemSheet visible={report} barcode={card?.code || ""} canReceive={card?.kind === "ready"} busy={busy} onClose={() => setReport(false)} onSubmit={submitReport} />
-    </View>
-  );
-}
-
-function ResultCard({ card, depotName, busy, onConfirm, onReport, onNext, onDismiss }: { card: Card_; depotName: string; busy: boolean; onConfirm: () => void; onReport: () => void; onNext: () => void; onDismiss: () => void }) {
-  if (card.kind === "loading") {
-    return <Card testID="depot-result"><Text style={styles.code}>{card.code.toUpperCase()}</Text><Text style={styles.muted}>Checking the manifest…</Text></Card>;
-  }
-  if (card.kind === "queued") {
-    return (
-      <Card style={{ borderWidth: 1, borderColor: colors.warning }} testID="depot-result">
-        <View style={styles.resultTop}><Ionicons name="cloud-upload-outline" size={24} color={colors.warning} /><Text style={[styles.resultTitle, { color: colors.warning }]}>Saved offline</Text></View>
-        <Text style={styles.code}>{card.code}</Text>
-        <Text style={styles.muted}>{card.n} scan{card.n === 1 ? "" : "s"} queued on this device. It will be confirmed when you&rsquo;re back online and won&rsquo;t be counted twice.</Text>
-        <Button title="Scan next parcel" icon="barcode" onPress={onNext} style={{ marginTop: spacing.md }} testID="result-next" />
-      </Card>
-    );
-  }
-  const p = card.data?.parcel;
-  if (card.kind === "ready") {
-    return (
-      <Card style={{ borderWidth: 1, borderColor: colors.brand }} testID="depot-result">
-        <View style={styles.resultTop}><Ionicons name="cube" size={24} color={colors.brand} /><Text style={styles.resultTitle}>Ready to receive</Text><Badge label={p?.statusLabel || "Expected"} /></View>
-        <Text style={styles.code} testID="result-code">{p?.barcode || card.code}</Text>
-        <ParcelFacts p={p} />
-        <Button title={`Confirm receipt at ${depotName}`} icon="checkmark-circle" variant="success" onPress={onConfirm} loading={busy} style={{ marginTop: spacing.md }} testID="result-confirm" />
-        <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm }}>
-          <View style={{ flex: 1 }}><Button title="Report issue" icon="flag-outline" variant="outline" onPress={onReport} disabled={busy} testID="result-report" /></View>
-          <View style={{ flex: 1 }}><Button title="Cancel" variant="ghost" onPress={onDismiss} disabled={busy} testID="result-cancel" /></View>
-        </View>
-      </Card>
-    );
-  }
-  if (card.kind === "done") {
-    return (
-      <Card style={{ backgroundColor: colors.successTint }} testID="depot-result">
-        <View style={styles.resultTop}><Ionicons name="checkmark-circle" size={28} color={colors.success} /><Text style={[styles.resultTitle, { color: colors.success }]}>Received ✓</Text></View>
-        <Text style={styles.code} testID="result-code">{p?.barcode || card.code}</Text>
-        <Text style={styles.bay} testID="result-bay">Sorting bay: {p?.sortingBay || p?.areaCode || "—"}</Text>
-        <Text style={styles.muted}>{depotName} · {fmtTime(card.data?.receipt?.at)} · recorded by you{card.data?.receipt?.exception ? ` · ⚠ ${card.data.receipt.exception.label}` : ""}</Text>
-        <Button title="Scan next parcel" icon="barcode" onPress={onNext} style={{ marginTop: spacing.md }} testID="result-next" />
-      </Card>
-    );
-  }
-  const d = card.data || {};
-  const meta = ISSUE[d.result] || ISSUE.error;
-  return (
-    <Card style={{ borderWidth: 1, borderColor: meta.color }} testID="depot-result">
-      <View style={styles.resultTop}><Ionicons name={meta.icon as any} size={24} color={meta.color} /><Text style={[styles.resultTitle, { color: meta.color }]} testID="result-issue">{meta.title}</Text></View>
-      <Text style={styles.code} testID="result-code">{p?.barcode || card.code}</Text>
-      <Text style={styles.muted}>{d.message}</Text>
-      {d.result === "already_received" && d.originalAt ? <Text style={styles.original} testID="result-original">Original receipt · {fmtTime(d.originalAt)} · {d.originalBy || "depot team"}</Text> : null}
-      {p ? <ParcelFacts p={p} /> : null}
-      <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
-        <View style={{ flex: 1 }}><Button title="Scan next parcel" icon="barcode" onPress={onNext} testID="result-next" /></View>
-        {d.result !== "already_received" ? <View style={{ flex: 1 }}><Button title="Report" icon="flag-outline" variant="outline" onPress={onReport} testID="result-report" /></View> : null}
-      </View>
-    </Card>
-  );
-}
-
-function ParcelFacts({ p }: { p: any }) {
-  if (!p) return null;
-  return (
-    <View style={styles.facts} testID="result-facts">
-      <Fact label="Partner" value={p.partnerName || "—"} />
-      <Fact label="Batch" value={p.batchReference || "—"} />
-      <Fact label="Postcode" value={p.postcode || "—"} strong />
-      <Fact label="Sorting bay" value={p.sortingBay || p.areaCode || "—"} strong />
-    </View>
-  );
-}
-
-function Fact({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <View style={{ width: "48%" }}>
-      <Text style={styles.factLabel}>{label}</Text>
-      <Text style={[styles.factValue, strong && { fontFamily: fonts.display, color: colors.brandDark }]} numberOfLines={2}>{value}</Text>
     </View>
   );
 }
@@ -259,6 +218,7 @@ const styles = StyleSheet.create({
   queuedText: { flex: 1, fontFamily: fonts.medium, fontSize: 13, color: colors.text },
   queuedAction: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brand },
   scanBtn: { backgroundColor: colors.brand, borderRadius: radius.xl, padding: spacing.xl, alignItems: "center", gap: spacing.sm, minHeight: 168, justifyContent: "center" },
+  scanBtnSort: { backgroundColor: colors.brandDark },
   scanTitle: { fontFamily: fonts.display, fontSize: 22, color: colors.onBrand, textAlign: "center" },
   scanSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.onBrand, opacity: 0.85, textAlign: "center" },
   kpis: { flexDirection: "row", gap: spacing.md },
@@ -271,13 +231,4 @@ const styles = StyleSheet.create({
   empty: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, paddingVertical: spacing.sm },
   problemLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 44 },
   problemText: { fontFamily: fonts.medium, fontSize: 13, color: colors.textSecondary },
-  resultTop: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.xs },
-  resultTitle: { fontFamily: fonts.heading, fontSize: 16, color: colors.brandDark, flex: 1 },
-  code: { fontFamily: fonts.display, fontSize: 22, color: colors.text, letterSpacing: 0.6 },
-  bay: { fontFamily: fonts.heading, fontSize: 16, color: colors.brandDark, marginTop: 4 },
-  muted: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginTop: 4, lineHeight: 18 },
-  original: { fontFamily: fonts.semibold, fontSize: 13, color: colors.text, marginTop: spacing.sm },
-  facts: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md, backgroundColor: colors.bg, borderRadius: radius.md, padding: spacing.md },
-  factLabel: { fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted },
-  factValue: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text, marginTop: 1 },
 });

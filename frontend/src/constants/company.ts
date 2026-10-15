@@ -22,9 +22,10 @@ export const COMPANY = {
   depositPct: "30%",
   vatRate: 0.2,
   insurance: {
-    goodsInTransit: "£10,000",
+    goodsInTransit: "£20,000",
     cargo: "£15,000 per load",
     publicLiability: "£5 million",
+    employersLiability: "£10 million",
   },
 };
 
@@ -64,7 +65,7 @@ export const SERVICES: {
     title: "Removals",
     tagline: "Home & office removals with verified, insured movers.",
     description:
-      "From single-item moves to full house and office relocations, StreamVans provides careful, professional removals across Dundee, Scotland and the UK. Goods in Transit insurance up to £10,000 is included on every job.",
+      "From single-item moves to full house and office relocations, StreamVans provides careful, professional removals across Dundee, Scotland and the UK. Goods in Transit insurance up to £20,000 is included on every job.",
     features: ["House Removals", "Flat Removals", "Office Removals", "Student Moves", "Furniture Transport"],
     price: "From £35/hour",
     icon: "home",

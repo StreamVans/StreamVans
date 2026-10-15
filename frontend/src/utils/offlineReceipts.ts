@@ -1,14 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { depotReceive, depotReceiveSync, ReceiveException } from "@/src/api/depot";
+import { depotReceive, depotReceiveSync, depotSort, ReceiveException } from "@/src/api/depot";
 
 /**
- * Offline queue for depot receiving scans. A scan that can't reach the server is stored locally with a
+ * Offline queue for depot scans (receive + sort). A scan that can't reach the server is stored locally with a
  * clientRef; the server treats clientRef as an idempotency key, so replaying never creates a second
  * receipt and already-received parcels never inflate the daily count. Queued scans are shown apart from
  * server-confirmed receipts until they sync.
  */
 const KEY = "depotReceipts:v1";
-export type QueuedReceipt = { barcode: string; clientRef: string; at: number; exception?: ReceiveException | null };
+export type ScanAction = "receive" | "sort";
+export type QueuedReceipt = { barcode: string; clientRef: string; at: number; exception?: ReceiveException | null; action?: ScanAction };
 
 export const isNetworkError = (e: any) => {
   const m = String(e?.message || e || "").toLowerCase();
@@ -25,10 +26,12 @@ async function write(q: QueuedReceipt[]) {
   await AsyncStorage.setItem(KEY, JSON.stringify(q));
 }
 
-export async function queueReceipt(barcode: string, exception?: ReceiveException | null): Promise<number> {
+export async function queueReceipt(barcode: string, exception?: ReceiveException | null, action: ScanAction = "receive"): Promise<number> {
   const q = await readReceiptQueue();
   const code = barcode.trim().toUpperCase();
-  if (!q.some((x) => x.barcode === code)) q.push({ barcode: code, clientRef: newRef(), at: Date.now(), exception: exception || null });
+  const existing = q.find((x) => x.barcode === code);
+  if (!existing) q.push({ barcode: code, clientRef: newRef(), at: Date.now(), exception: exception || null, action });
+  else if (action === "sort") existing.action = "sort";   // a later sort scan upgrades a queued receive (sort receives first server-side)
   await write(q);
   return q.length;
 }
@@ -40,8 +43,20 @@ export async function receiveOrQueue(barcode: string, exception?: ReceiveExcepti
     return await depotReceive(barcode, ref, exception);
   } catch (e: any) {
     if (!isNetworkError(e)) throw e;
-    const n = await queueReceipt(barcode, exception);
+    const n = await queueReceipt(barcode, exception, "receive");
     return { result: "queued", queued: n, message: `Saved offline (${n} waiting) — will sync when you're back online.`, parcel: null, receipt: null };
+  }
+}
+
+/** Try the live sort scan; when offline, queue it (the server receives + sorts on replay). */
+export async function sortOrQueue(barcode: string) {
+  const ref = newRef();
+  try {
+    return await depotSort(barcode, ref);
+  } catch (e: any) {
+    if (!isNetworkError(e)) throw e;
+    const n = await queueReceipt(barcode, null, "sort");
+    return { result: "queued", queued: n, message: `Saved offline (${n} waiting) — bay will be confirmed when you're back online.`, parcel: null, receipt: null, bay: null };
   }
 }
 
@@ -50,7 +65,7 @@ export async function syncReceiptQueue(): Promise<{ synced: number; remaining: n
   const q = await readReceiptQueue();
   if (!q.length) return { synced: 0, remaining: 0, results: [] };
   try {
-    const r = await depotReceiveSync(q.sort((a, b) => a.at - b.at).map(({ barcode, clientRef, exception }) => ({ barcode, clientRef, exception })));
+    const r = await depotReceiveSync(q.sort((a, b) => a.at - b.at).map(({ barcode, clientRef, exception, action }) => ({ barcode, clientRef, exception, action: action || "receive" })));
     const done = new Set((r.results || []).filter((x: any) => x.result !== "error").map((x: any) => x.clientRef));
     const left = q.filter((x) => !done.has(x.clientRef));
     await write(left);

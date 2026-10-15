@@ -60,7 +60,7 @@ export default function CustomerAccount() {
           <Text style={styles.companyMeta}>Trading: {COMPANY.tradingAddress}</Text>
           <Text style={styles.companyMeta}>Reg. office: {COMPANY.registeredOffice}</Text>
           <Text style={styles.companyMeta}>Company No. {COMPANY.companyNo}</Text>
-          <Text style={styles.companyMeta}>GIT {COMPANY.insurance.goodsInTransit} · Cargo {COMPANY.insurance.cargo} · PL {COMPANY.insurance.publicLiability}</Text>
+          <Text style={styles.companyMeta}>GIT {COMPANY.insurance.goodsInTransit} · Cargo {COMPANY.insurance.cargo} · PL {COMPANY.insurance.publicLiability} · EL {COMPANY.insurance.employersLiability}</Text>
         </Card>
 
         <Button title="Sign out" variant="outline" icon="log-out" onPress={async () => { await signOut(); router.replace("/(auth)/welcome"); }} testID="signout" />

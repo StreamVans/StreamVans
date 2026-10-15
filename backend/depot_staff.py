@@ -35,7 +35,10 @@ TOKEN_HOURS = 12
 DEFAULT_TZ = "Europe/London"
 EXCEPTION_TYPES = {"damaged": "Damaged parcel", "unreadable_label": "Unreadable label", "discrepancy": "Receiving discrepancy"}
 RESULT_LABEL = {"received": "Received", "already_received": "Already received", "unknown": "Unknown barcode",
-                "other_depot": "Different depot", "not_receivable": "Not receivable", "queued": "Queued offline"}
+                "other_depot": "Different depot", "not_receivable": "Not receivable", "queued": "Queued offline",
+                "sorted": "Sorted", "received_sorted": "Received & sorted", "already_sorted": "Already sorted", "not_sortable": "Not sortable",
+                "exception": "Exception"}
+PAST_RECEIVING = ("sorted", "allocated", "out_for_delivery", "delivered", "failed", "returned_to_depot", "returned_to_partner", "damaged", "missing")
 DEMO_EMAIL = "depot@streamvans.com"
 DEMO_PASSWORD = "Depot123!"
 DEMO_BATCH = "BT-REVIEW002"
@@ -77,6 +80,7 @@ class ReceiveInput(BaseModel):
     barcode: str
     clientRef: Optional[str] = None          # offline-queue idempotency key
     exception: Optional[ExceptionInput] = None
+    action: str = "receive"                  # receive | sort (sort receives first when needed)
 
 
 class SyncInput(BaseModel):
@@ -156,11 +160,23 @@ def _scope(staff: dict) -> dict:
     return {} if staff.get("demo") else {"demo": {"$ne": True}}
 
 
-async def _sorting_bay(p: dict) -> str:
+async def _bay_for(p: dict) -> dict:
+    """Sorting bay = the delivery area (Courier settings) covering the parcel's outward postcode."""
     zone = await courier._zone_for(p.get("areaCode") or "")
     if zone:
-        return zone.get("name") or p.get("areaCode") or ""
-    return p.get("areaCode") or "Unsorted"
+        return {"id": zone.get("id"), "name": zone.get("name") or p.get("areaCode") or "", "postcodes": zone.get("postcodes") or []}
+    return {"id": None, "name": p.get("areaCode") or "No area", "postcodes": []}
+
+
+async def _sorting_bay(p: dict) -> str:
+    return p.get("sortingBay") or (await _bay_for(p))["name"]
+
+
+def _depot_filter(depot_id: str) -> dict:
+    """Parcels at this depot (legacy rows without depotId belong to the default depot)."""
+    if depot_id == courier.DEFAULT_DEPOT["id"]:
+        return {"$or": [{"depotId": depot_id}, {"depotId": {"$in": [None, ""]}}, {"depotId": {"$exists": False}}]}
+    return {"depotId": depot_id}
 
 
 async def parcel_view(p: dict, receipt: Optional[dict] = None) -> dict:
@@ -173,6 +189,7 @@ async def parcel_view(p: dict, receipt: Optional[dict] = None) -> dict:
         "status": p.get("status"), "statusLabel": courier.label(p.get("status", "")),
         "receivedAt": (receipt or {}).get("at") or p.get("receivedAt"),
         "receivedBy": (receipt or {}).get("staffName") or ("Depot team" if p.get("receivedAt") else None),
+        "sortedAt": p.get("sortedAt"),
         "exception": (receipt or {}).get("exception"),
     }
 
@@ -292,11 +309,110 @@ def _fmt_time(iso: Optional[str], depot: dict) -> str:
 async def _day(staff: dict, depot: dict, date: str) -> dict:
     rows = await db().courier_receipts.find({"depotId": depot["id"], "localDate": date}, {"_id": 0}).sort("at", -1).to_list(2000)
     received = [r for r in rows if r.get("status") == "received"]
+    sorted_rows = [r for r in rows if r.get("status") == "sorted"]
     return {"date": date, "depot": {"id": depot["id"], "name": depot.get("name")},
             "receivedByMe": sum(1 for r in received if r.get("staffId") == staff["id"]),
             "depotTotal": len(received),
+            "sortedByMe": sum(1 for r in sorted_rows if r.get("staffId") == staff["id"]),
+            "sortedTotal": len(sorted_rows),
             "exceptions": sum(1 for r in rows if r.get("exception") or r.get("result") in ("unknown", "other_depot")),
             "items": [receipt_view(r, staff["id"]) for r in rows]}
+
+
+async def _sort(staff: dict, data: ReceiveInput) -> dict:
+    """Sort scan: place a parcel in its bay. An 'expected' parcel is received first in the same scan."""
+    code = data.barcode.strip().upper()
+    if not code:
+        raise HTTPException(400, "Empty barcode")
+    depot = await _depot(staff["depotId"])
+    if data.clientRef:
+        dup = await db().courier_receipts.find_one({"clientRef": data.clientRef, "depotId": depot["id"], "status": "sorted"})
+        if dup:
+            p = await db().courier_parcels.find_one({"id": dup.get("parcelId")})
+            return {"result": "already_sorted", "duplicate": True, "message": "Already synced.", "receipt": receipt_view(dup, staff["id"]),
+                    "bay": {"id": (p or {}).get("bayId"), "name": dup.get("sortingBay")}, "parcel": await parcel_view(p, None) if p else None}
+
+    p = await _find_parcel(code, staff)
+    if not p or (p.get("depotId") or courier.DEFAULT_DEPOT["id"]) != depot["id"]:
+        # Same exception handling (and audit row) as a receive scan — never creates a parcel.
+        return await _receive(staff, ReceiveInput(barcode=code, clientRef=data.clientRef))
+
+    received_now = False
+    if p.get("status") == "expected":
+        r = await _receive(staff, ReceiveInput(barcode=code, clientRef=f"{data.clientRef}:rcv" if data.clientRef else None))
+        if r["result"] != "received":
+            return r
+        received_now = True
+        p = await db().courier_parcels.find_one({"id": p["id"]})
+
+    if p.get("status") == "received":
+        bay = await _bay_for(p)
+        rec = await _record(staff, depot, "received_sorted" if received_now else "sorted", code, parcel=p, client_ref=data.clientRef, status="sorted")
+        await db().courier_receipts.update_one({"id": rec["id"]}, {"$set": {"sortingBay": bay["name"], "bayId": bay["id"]}})
+        rec["sortingBay"], rec["bayId"] = bay["name"], bay["id"]
+        p = await courier._set_status(p, "sorted", f"depot:{staff['name']}", f"bay {bay['name']}",
+                                      {"sortedAt": rec["at"], "sortedBy": staff["id"], "sortingBay": bay["name"], "bayId": bay["id"]})
+        await db().courier_batches.update_one({"id": p.get("batchId"), "stage": {"$in": ["created", "receiving"]}}, {"$set": {"stage": "sorting"}})
+        return {"result": "received_sorted" if received_now else "sorted", "message": f"Sort into {bay['name']}", "bay": bay,
+                "receipt": receipt_view(rec, staff["id"]), "parcel": await parcel_view(p, None)}
+
+    if p.get("status") == "sorted":
+        bay = {"id": p.get("bayId"), "name": await _sorting_bay(p)}
+        who = await db().depot_staff.find_one({"id": p.get("sortedBy")}, {"_id": 0, "name": 1}) if p.get("sortedBy") else None
+        return {"result": "already_sorted", "message": f"Already sorted into {bay['name']} {_fmt_time(p.get('sortedAt'), depot)}".strip(),
+                "originalAt": p.get("sortedAt"), "originalBy": (who or {}).get("name") or "Depot team", "bay": bay, "parcel": await parcel_view(p, None)}
+
+    return {"result": "not_sortable", "message": f"Parcel is {courier.label(p['status']).lower()} — it has already left the sorting stage.",
+            "bay": None, "parcel": await parcel_view(p, None)}
+
+
+async def _bays(staff: dict, depot: dict) -> dict:
+    """Live bay board: parcels physically at this depot awaiting sort (received) or sorted, grouped by bay."""
+    areas = await db().courier_areas.find({"$or": [{"depotId": depot["id"]}, {"depotId": {"$in": [None, ""]}}]}, {"_id": 0}).to_list(200)
+    bays: Dict[str, dict] = {a["id"]: {"id": a["id"], "name": a["name"], "postcodes": a.get("postcodes") or [], "awaiting": 0, "sorted": 0} for a in areas}
+    other = {"id": None, "name": "No area / unsorted", "postcodes": [], "awaiting": 0, "sorted": 0}
+    zone_cache: Dict[str, Optional[dict]] = {}
+    async for p in db().courier_parcels.find({**_depot_filter(depot["id"]), "status": {"$in": ["received", "sorted"]}, **_scope(staff)}, {"_id": 0, "areaCode": 1, "status": 1, "bayId": 1}):
+        key = p.get("bayId")
+        if not key:
+            ac = p.get("areaCode") or ""
+            if ac not in zone_cache:
+                zone_cache[ac] = await courier._zone_for(ac)
+            key = (zone_cache[ac] or {}).get("id")
+        target = bays.get(key) if key else None
+        if target is None:
+            target = other
+        target["awaiting" if p["status"] == "received" else "sorted"] += 1
+    out = sorted(bays.values(), key=lambda b: b["name"])
+    if other["awaiting"] or other["sorted"]:
+        out.append(other)
+    day = await _day(staff, depot, local_date(depot))
+    return {"depot": day["depot"], "date": day["date"], "bays": out, "sortedByMe": day["sortedByMe"], "sortedTotal": day["sortedTotal"],
+            "awaitingTotal": sum(b["awaiting"] for b in out), "sortedInDepot": sum(b["sorted"] for b in out)}
+
+
+async def _expected(staff: dict, depot: dict) -> dict:
+    """Per-manifest progress for today (plus older manifests that still have parcels outstanding)."""
+    today = local_date(depot)
+    batches = await db().courier_batches.find({**_depot_filter(depot["id"]), "deliveryDate": {"$lte": today}, "stage": {"$ne": "completed"}, **_scope(staff)},
+                                              {"_id": 0, "id": 1, "reference": 1, "partnerName": 1, "deliveryDate": 1, "manifestExpected": 1}).sort([("deliveryDate", -1), ("createdAt", -1)]).to_list(60)
+    manifests = []
+    for b in batches:
+        counts: Dict[str, int] = {}
+        async for row in db().courier_parcels.aggregate([{"$match": {"batchId": b["id"]}}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]):
+            counts[row["_id"]] = row["n"]
+        total = sum(counts.values())
+        remaining = counts.get("expected", 0)
+        if b["deliveryDate"] != today and remaining == 0:
+            continue
+        if total == 0 and b["deliveryDate"] != today:
+            continue
+        manifests.append({"batchId": b["id"], "reference": b.get("reference"), "partnerName": b.get("partnerName"), "deliveryDate": b["deliveryDate"],
+                          "expected": total, "received": total - remaining, "remaining": remaining, "awaitingSort": counts.get("received", 0),
+                          "sorted": sum(n for s, n in counts.items() if s in PAST_RECEIVING),
+                          "complete": total > 0 and remaining == 0, "overdue": b["deliveryDate"] < today and remaining > 0})
+    return {"date": today, "depot": {"id": depot["id"], "name": depot.get("name")}, "manifests": manifests[:20],
+            "totals": {"expected": sum(m["expected"] for m in manifests), "received": sum(m["received"] for m in manifests), "remaining": sum(m["remaining"] for m in manifests)}}
 
 
 # ======================= RECEIVING STAFF =======================
@@ -324,10 +440,27 @@ async def me(staff=Depends(require_depot_staff)):
 async def home(staff=Depends(require_depot_staff)):
     depot = await _depot(staff["depotId"])
     day = await _day(staff, depot, local_date(depot))
+    expected = await _expected(staff, depot)
     return {"staff": {"id": staff["id"], "name": staff["name"], "email": staff["email"]},
             "depot": day["depot"], "date": day["date"], "receivedByMe": day["receivedByMe"], "depotTotal": day["depotTotal"],
-            "exceptions": day["exceptions"], "recent": day["items"][:8],
+            "sortedByMe": day["sortedByMe"], "sortedTotal": day["sortedTotal"],
+            "exceptions": day["exceptions"], "recent": day["items"][:8], "expected": expected,
             "exceptionTypes": [{"id": k, "label": v} for k, v in EXCEPTION_TYPES.items()]}
+
+
+@router.get("/bays")
+async def bays(staff=Depends(require_depot_staff)):
+    return await _bays(staff, await _depot(staff["depotId"]))
+
+
+@router.get("/expected")
+async def expected(staff=Depends(require_depot_staff)):
+    return await _expected(staff, await _depot(staff["depotId"]))
+
+
+@router.post("/sort")
+async def sort_scan(data: ReceiveInput, staff=Depends(require_depot_staff)):
+    return await _sort(staff, data)
 
 
 @router.get("/lookup")
@@ -364,10 +497,10 @@ async def receive_sync(data: SyncInput, staff=Depends(require_depot_staff)):
     results = []
     for s in data.scans[:200]:
         try:
-            r = await _receive(staff, s)
-            results.append({"barcode": s.barcode, "clientRef": s.clientRef, **{k: r[k] for k in ("result", "message") if k in r}})
+            r = await (_sort(staff, s) if s.action == "sort" else _receive(staff, s))
+            results.append({"barcode": s.barcode, "clientRef": s.clientRef, "action": s.action, **{k: r[k] for k in ("result", "message") if k in r}})
         except HTTPException as e:
-            results.append({"barcode": s.barcode, "clientRef": s.clientRef, "result": "error", "message": e.detail})
+            results.append({"barcode": s.barcode, "clientRef": s.clientRef, "action": s.action, "result": "error", "message": e.detail})
     return {"results": results, "synced": sum(1 for r in results if r["result"] != "error")}
 
 
@@ -464,10 +597,76 @@ async def admin_receiving(date: str = "", depotId: str = "", admin=Depends(admin
     for d in depots:
         mine = [r for r in rows if r.get("depotId") == d["id"]]
         summary.append({"depotId": d["id"], "depotName": d["name"], "received": sum(1 for r in mine if r.get("status") == "received"),
+                        "sorted": sum(1 for r in mine if r.get("status") == "sorted"),
                         "voided": sum(1 for r in mine if r.get("status") == "voided"),
                         "exceptions": sum(1 for r in mine if r.get("exception") or r.get("result") in ("unknown", "other_depot")),
-                        "staff": len({r.get("staffId") for r in mine if r.get("status") == "received"})})
+                        "staff": len({r.get("staffId") for r in mine if r.get("status") in ("received", "sorted")})})
     return {"date": date, "summary": summary, "items": [receipt_view(r) for r in rows]}
+
+
+def _fmt_long_date(date: str) -> str:
+    try:
+        return datetime.strptime(date, "%Y-%m-%d").strftime("%a %d %b %Y")
+    except ValueError:
+        return date
+
+
+def _hhmm(iso: Optional[str], depot: dict) -> str:
+    return _fmt_time(iso, depot).replace("at ", "")
+
+
+@admin_router.get("/receiving/report")
+async def admin_receiving_report(date: str = "", depotId: str = "", admin=Depends(admin_dep)):
+    """End-of-day receiving report (per depot → per staff member + manifests) with a ready-to-share plain-text version."""
+    scope = _d["staff_scope"](admin)
+    depots = await db().courier_depots.find({}, {"_id": 0}).sort("name", 1).to_list(50) or [courier.DEFAULT_DEPOT]
+    if depotId:
+        depots = [d for d in depots if d["id"] == depotId] or depots
+    date = date or local_date(depots[0])
+    rows = await db().courier_receipts.find({"localDate": date, **scope}, {"_id": 0}).sort("at", 1).to_list(5000)
+    out_depots = []
+    lines = ["StreamVans — Depot receiving report", _fmt_long_date(date), ""]
+    for d in depots:
+        mine = [r for r in rows if r.get("depotId") == d["id"]]
+        received = [r for r in mine if r.get("status") == "received"]
+        sorted_rows = [r for r in mine if r.get("status") == "sorted"]
+        voided = [r for r in mine if r.get("status") == "voided"]
+        exceptions = [r for r in mine if r.get("exception") or r.get("result") in ("unknown", "other_depot")]
+        staff: Dict[str, dict] = {}
+        for r in mine:
+            s = staff.setdefault(r.get("staffId") or "?", {"staffId": r.get("staffId"), "staffName": r.get("staffName") or "Unknown", "received": 0, "sorted": 0, "exceptions": 0, "voided": 0, "firstAt": r["at"], "lastAt": r["at"]})
+            s["firstAt"], s["lastAt"] = min(s["firstAt"], r["at"]), max(s["lastAt"], r["at"])
+            if r.get("status") == "received":
+                s["received"] += 1
+            elif r.get("status") == "sorted":
+                s["sorted"] += 1
+            elif r.get("status") == "voided":
+                s["voided"] += 1
+            if r.get("exception") or r.get("result") in ("unknown", "other_depot"):
+                s["exceptions"] += 1
+        staff_rows = sorted(staff.values(), key=lambda s: (-s["received"], s["staffName"]))
+        manifests = []
+        batches = await db().courier_batches.find({**_depot_filter(d["id"]), "deliveryDate": date, **scope}, {"_id": 0, "id": 1, "reference": 1, "partnerName": 1}).to_list(100)
+        for b in batches:
+            counts: Dict[str, int] = {}
+            async for row in db().courier_parcels.aggregate([{"$match": {"batchId": b["id"]}}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]):
+                counts[row["_id"]] = row["n"]
+            total, remaining = sum(counts.values()), counts.get("expected", 0)
+            manifests.append({"reference": b.get("reference"), "partnerName": b.get("partnerName"), "expected": total, "received": total - remaining, "remaining": remaining})
+        out_depots.append({"depotId": d["id"], "depotName": d["name"], "received": len(received), "sorted": len(sorted_rows), "voided": len(voided),
+                           "exceptions": len(exceptions), "staff": staff_rows, "manifests": manifests})
+        lines += [d["name"].upper(), f"Received {len(received)} · Sorted {len(sorted_rows)} · Exceptions {len(exceptions)} · Voided {len(voided)}"]
+        if staff_rows:
+            lines.append("Staff:")
+            lines += [f" • {s['staffName']} — {s['received']} received · {s['sorted']} sorted · {s['exceptions']} exception{'s' if s['exceptions'] != 1 else ''} ({_hhmm(s['firstAt'], d)}–{_hhmm(s['lastAt'], d)})" for s in staff_rows]
+        else:
+            lines.append("Staff: no receiving activity")
+        if manifests:
+            lines.append("Manifests:")
+            lines += [f" • {m['reference']} ({m['partnerName']}) — {m['received']}/{m['expected']} received" + (f", {m['remaining']} still expected" if m['remaining'] else " ✓ complete") for m in manifests]
+        lines.append("")
+    lines.append(f"Generated {_hhmm(now_iso(), depots[0])} · StreamVans Ltd")
+    return {"date": date, "depots": out_depots, "text": "\n".join(lines)}
 
 
 @admin_router.post("/receiving/{receipt_id}/void")
@@ -506,8 +705,9 @@ async def seed_demo():
         # Keep the demo manifest on today's date and put untouched demo parcels back to 'expected' so the flow can be re-demoed.
         await db().courier_batches.update_one({"id": DEMO_BATCH}, {"$set": {"deliveryDate": today}})
         await db().courier_parcels.update_many({"batchId": DEMO_BATCH}, {"$set": {"deliveryDate": today}})
-        await db().courier_parcels.update_many({"batchId": DEMO_BATCH, "status": "received", "roundId": None},
-                                               {"$set": {"status": "expected", "receivedAt": None, "receivedBy": None, "receiptId": None}})
+        await db().courier_parcels.update_many({"batchId": DEMO_BATCH, "status": {"$in": ["received", "sorted"]}, "roundId": None},
+                                               {"$set": {"status": "expected", "receivedAt": None, "receivedBy": None, "receiptId": None,
+                                                         "sortedAt": None, "sortedBy": None, "sortingBay": None, "bayId": None}})
         await db().courier_receipts.delete_many({"batchId": DEMO_BATCH, "demo": True})
         return
     partner = await db().courier_partners.find_one({"id": "PRT-REVIEW001"}) or {"id": "PRT-REVIEW001", "name": "Northline Parcels", "code": "NLP"}

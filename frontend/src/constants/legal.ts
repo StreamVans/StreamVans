@@ -22,7 +22,7 @@ export const LEGAL: LegalDoc[] = [
       },
       {
         heading: "Insurance",
-        body: "Goods in Transit cover up to £10,000 (removals), Cargo cover up to £15,000 per load (logistics) and Public Liability £5 million are included where stated.",
+        body: "Goods in Transit cover up to £20,000 (removals), Cargo cover up to £15,000 per load (logistics), Public Liability £5 million and Employers' Liability £10 million are included where stated.",
       },
       {
         heading: "Marketplace quotes",
