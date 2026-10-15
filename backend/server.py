@@ -24,6 +24,8 @@ from pricing import (
     find_package, compute_quote, slots_conflict, resource_capacity, current_config,
 )
 import website_sync
+import services
+import verification
 from emailer import (
     send_booking_confirmation, send_payment_confirmation, send_quote_request, send_admin_notification,
     send_job_posted, send_new_bid, send_job_confirmed_customer, send_bid_won_driver,
@@ -130,7 +132,11 @@ class BookingInput(BaseModel):
     timeSlot: str
     pickup: str = ""
     dropoff: str = ""
+    stops: List[str] = Field(default_factory=list)
     notes: str = ""
+    details: Dict[str, Any] = Field(default_factory=dict)  # items, loadSize, access/stairs/parking, etc.
+    photoFileIds: List[str] = Field(default_factory=list)
+    idempotencyKey: str = ""
     paymentChoice: str = "Pay online"
     termsAccepted: bool = False
     privacyAccepted: bool = False
@@ -237,6 +243,13 @@ class JobPostInput(BaseModel):
 class DriverStatusInput(BaseModel):
     status: str
     note: str = ""
+    override: bool = False  # authorised manual exception when verifying without all documents approved
+
+
+class DocReviewInput(BaseModel):
+    status: str            # under_review | approved | rejected
+    reason: str = ""       # required when rejecting
+    expiresAt: str = ""    # YYYY-MM-DD for licence / insurance / MOT
 
 
 class BidInput(BaseModel):
@@ -251,8 +264,19 @@ class AcceptBidInput(BaseModel):
     origin_url: str
 
 
+class JobPodInput(BaseModel):
+    photos: List[str] = Field(default_factory=list)       # data URLs (jpg/png) — stored in object storage
+    signaturePaths: List[Any] = Field(default_factory=list)
+    recipientName: str = ""
+    note: str = ""
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
+
 class JobStatusInput(BaseModel):
     status: str
+    pod: Optional[JobPodInput] = None  # required when status == "delivered"
+    clientRef: str = ""                # idempotency: same ref replayed → same result, no duplicate POD
 
 
 class ReviewInput(BaseModel):
@@ -449,6 +473,8 @@ def driver_public(d: dict) -> dict:
     d["stripeConnected"] = bool(d.get("stripeAccountId"))
     d["payoutsEnabled"] = bool(d.get("payoutsEnabled", False))
     d["detailsSubmitted"] = bool(d.get("detailsSubmitted", False))
+    d["checklist"] = verification.checklist(d)
+    d["verification"] = verification.summary(d)
     return d
 
 
@@ -479,6 +505,8 @@ async def _resolve_viewer(token: Optional[str]):
         driver = await db.drivers.find_one({"id": payload.get("sub")})
         if driver:
             return "driver", driver
+    if role == "customer":
+        return "customer", {"email": payload.get("sub")}
     return None, None
 
 
@@ -497,8 +525,10 @@ async def health():
 @api_router.get("/config")
 async def config():
     stripe_mode = "live" if STRIPE_API_KEY.startswith("sk_live") else "test"
-    # Packages/prices/slots mirror the live website (see website_sync.py).
-    return {**current_config(), "stripeMode": stripe_mode,
+    # Packages/prices/slots mirror the live website (see website_sync.py), minus discontinued services.
+    return {**services.active_config(), "services": services.catalogue(),
+            "discontinuedCategories": sorted(services.DISCONTINUED_CATEGORIES),
+            "depositRate": DEPOSIT_RATE, "stripeMode": stripe_mode,
             "websiteSyncedAt": website_sync.state.get("lastSyncAt")}
 
 
@@ -528,6 +558,9 @@ async def quote(data: QuoteInput):
     pkg = find_package(data.category, data.packageId)
     if not pkg:
         raise HTTPException(status_code=400, detail="Invalid package")
+    blocked = services.validate_bookable(data.category, pkg)
+    if blocked:
+        raise HTTPException(status_code=410, detail=blocked)
     return compute_quote(pkg, data.fields)
 
 
@@ -569,6 +602,8 @@ async def availability(date: str):
 
     result = []
     for r in RESOURCES:
+        if services.is_discontinued_category(r.get("category")):
+            continue
         occupied = taken.get(r["id"], [])
         cap = resource_capacity(r["id"])
         free = [slot for slot in TIME_SLOTS
@@ -582,7 +617,7 @@ async def availability_check(category: str, resource: str, date: str, slot: str)
     """Public, privacy-safe availability check. Returns ONLY whether the selected
     service/vehicle/date/time is bookable — never capacity, slot counts or fleet numbers."""
     valid = next((r for r in RESOURCES if r["id"] == resource and r["category"] == category), None)
-    if not valid:
+    if not valid or services.is_discontinued_category(category):
         raise HTTPException(status_code=400, detail="Invalid service or vehicle selection.")
     if slot not in TIME_SLOTS:
         raise HTTPException(status_code=400, detail="Invalid time selection.")
@@ -858,8 +893,15 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
     pkg = find_package(data.category, data.packageId)
     if not pkg:
         raise HTTPException(status_code=400, detail="Invalid package")
+    blocked = services.validate_bookable(data.category, pkg)
+    if blocked:
+        raise HTTPException(status_code=410, detail=blocked)
     if not (data.termsAccepted and data.privacyAccepted and data.insuranceAccepted and data.accuracyAccepted):
         raise HTTPException(status_code=400, detail="All policies must be accepted")
+    if data.idempotencyKey:
+        dup = await db.bookings.find_one({"idempotencyKey": data.idempotencyKey}, {"_id": 0})
+        if dup:
+            return dup  # same submission replayed (double tap / retry) → never a duplicate booking
     if not await availability_for_resource(pkg["resource"], data.bookingDate, data.timeSlot):
         raise HTTPException(status_code=409, detail="Resource not available for the selected date/slot")
 
@@ -872,6 +914,7 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
         "phone": data.phone,
         "createdBy": data.createdBy,
         "category": data.category,
+        "service": services.service_for_package(data.category, pkg),
         "packageId": data.packageId,
         "package": pkg["name"],
         "resource": pkg["resource"],
@@ -879,7 +922,10 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
         "slot": data.timeSlot,
         "pickup": data.pickup,
         "dropoff": data.dropoff,
+        "stops": [s for s in (data.stops or []) if s.strip()],
         "notes": data.notes,
+        "details": data.details or {},
+        "photos": data.photoFileIds or [],
         "breakdown": q["breakdown"],
         "subtotal": q["subtotal"],
         "vat": q["vat"],
@@ -888,6 +934,8 @@ async def create_booking(data: BookingInput, background_tasks: BackgroundTasks):
         "paymentStatus": "unpaid",
         "status": "Awaiting Payment" if data.paymentChoice == "Pay online" else "Confirmed",
     }
+    if data.idempotencyKey:
+        booking["idempotencyKey"] = data.idempotencyKey
     if is_demo_email(str(data.email)):
         booking["demo"] = True
     await db.bookings.insert_one(booking)
@@ -937,17 +985,41 @@ async def booking_started(data: BookingStartedInput, background_tasks: Backgroun
 async def list_bookings(staff: dict = Depends(require_staff)):
     projection = {"_id": 0, "id": 1, "date": 1, "slot": 1, "package": 1,
                   "customerName": 1, "email": 1, "phone": 1, "total": 1,
-                  "status": 1, "paymentStatus": 1, "category": 1, "createdAt": 1}
+                  "status": 1, "paymentStatus": 1, "category": 1, "createdAt": 1, "service": 1}
     docs = await db.bookings.find(staff_scope(staff), projection).sort("createdAt", -1).to_list(1000)
-    return [clean(d) for d in docs]
+    today = datetime.now(timezone.utc).date().isoformat()
+    out = []
+    for d in docs:
+        d = clean(d)
+        if services.is_discontinued_category(d.get("category")):
+            d["discontinued"] = True
+            d["needsReview"] = d.get("status") not in ("Cancelled", "Completed") and (d.get("date") or "") >= today
+        out.append(d)
+    return out
+
+
+def _booking_redacted(doc: dict) -> dict:
+    """Anonymous lookup (website confirmation page) — reference, service, date, status only."""
+    keep = ("id", "createdAt", "category", "service", "package", "date", "slot", "status", "paymentStatus",
+            "total", "subtotal", "vat", "breakdown", "amountPaid", "balanceDue", "paymentChoice")
+    out = {k: doc.get(k) for k in keep if k in doc}
+    email = str(doc.get("email") or "")
+    if "@" in email:
+        local, _, domain = email.partition("@")
+        out["email"] = f"{local[:1]}***@{domain}"
+    return out
 
 
 @api_router.get("/bookings/{booking_id}")
-async def get_booking(booking_id: str):
+async def get_booking(booking_id: str, creds: Optional[HTTPAuthorizationCredentials] = Depends(security)):
     doc = await db.bookings.find_one({"id": booking_id})
     if not doc:
         raise HTTPException(status_code=404, detail="Booking not found")
-    return clean(doc)
+    role, viewer = await _resolve_viewer(creds.credentials if creds else None)
+    owner = role == "customer" and viewer and str(viewer.get("email", "")).lower() == str(doc.get("email", "")).lower()
+    if role == "staff" or owner:
+        return clean(doc)
+    return _booking_redacted(clean(doc))
 
 
 @api_router.post("/bookings/{booking_id}/resend-confirmation")
@@ -990,7 +1062,7 @@ async def create_block(data: BlockInput, _: dict = Depends(require_staff)):
 
 
 @api_router.get("/blocks")
-async def list_blocks():
+async def list_blocks(_: dict = Depends(require_staff)):
     projection = {"_id": 0, "id": 1, "resource": 1, "date": 1, "slot": 1, "note": 1, "createdAt": 1}
     docs = await db.blocks.find({}, projection).sort("createdAt", -1).to_list(1000)
     return [clean(d) for d in docs]
@@ -1061,16 +1133,23 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
                 "payment_status": txn.get("payment_status", "initiated"),
                 "amount_total": None, "currency": txn.get("currency", "gbp")}
 
-    already_paid = txn.get("payment_status") == "paid"
     txn_update = {"payment_status": status["payment_status"], "status": status["status"], "updatedAt": now_iso()}
     if status.get("payment_intent_id"):
         txn_update["paymentIntentId"] = status["payment_intent_id"]
     if status.get("charge_id"):
         txn_update["chargeId"] = status["charge_id"]
-    await db.payment_transactions.update_one({"session_id": session_id}, {"$set": txn_update})
+    claimed = False
+    if status["payment_status"] == "paid":
+        # Atomic claim: whichever of poll / webhook / retry flips the txn to paid FIRST finalises it.
+        # Anything else sees matched_count 0 → no duplicate booking/job updates or emails.
+        res = await db.payment_transactions.update_one(
+            {"session_id": session_id, "payment_status": {"$ne": "paid"}}, {"$set": txn_update})
+        claimed = res.modified_count == 1
+    else:
+        await db.payment_transactions.update_one({"session_id": session_id}, {"$set": txn_update})
     txn = {**txn, **txn_update}
 
-    if status["payment_status"] == "paid" and not already_paid:
+    if claimed:
         if txn.get("kind") == "job":
             await _finalize_job_payment(txn)
         else:
@@ -1078,7 +1157,7 @@ async def checkout_status(session_id: str, request: Request, background_tasks: B
             if booking:
                 background_tasks.add_task(send_payment_confirmation, clean(booking))
                 background_tasks.add_task(send_admin_notification, clean(booking), "payment_success")
-    elif status["status"] == "expired" and not already_paid and txn.get("kind") != "job":
+    elif status["status"] == "expired" and txn.get("payment_status") != "paid" and txn.get("kind") != "job":
         booking = await db.bookings.find_one({"id": txn["bookingId"]})
         if booking and not txn.get("failure_notified"):
             await db.payment_transactions.update_one(
@@ -1151,7 +1230,10 @@ async def stripe_webhook(request: Request):
                     upd["paymentIntentId"] = st["payment_intent_id"]
                 if st.get("charge_id"):
                     upd["chargeId"] = st["charge_id"]
-                await db.payment_transactions.update_one({"session_id": session_id}, {"$set": upd})
+                res = await db.payment_transactions.update_one(
+                    {"session_id": session_id, "payment_status": {"$ne": "paid"}}, {"$set": upd})
+                if res.modified_count != 1:
+                    return {"received": True, "duplicate": True}  # the app poll already finalised it
                 txn = {**txn, **upd}
                 if txn.get("kind") == "job":
                     await _finalize_job_payment(txn)
@@ -1280,16 +1362,26 @@ async def _store_upload(file: UploadFile, owner_type: str, owner_id: str, doc_ty
     return rec
 
 
+def _doc_entry(doc_type: str, rec: dict, expires_at: str = "") -> dict:
+    return {"type": verification.normalise_doc_type(doc_type), "fileId": rec["id"], "originalFilename": rec["original_filename"],
+            "uploadedAt": rec["created_at"], "status": "submitted", "expiresAt": (expires_at or "")[:10] or None}
+
+
+async def _record_driver_doc(driver: dict, entry: dict) -> None:
+    """Append the upload; a resubmission puts a rejected/pending driver back under review."""
+    update: Dict[str, Any] = {"$push": {"documents": entry}, "$set": {"documentsUpdatedAt": now_iso()}}
+    if driver.get("status") == "rejected":
+        update["$set"]["status"] = "pending"
+        update["$push"]["statusHistory"] = {"status": "pending", "by": "driver", "at": now_iso(), "reason": "Documents resubmitted"}
+    await db.drivers.update_one({"id": driver["id"]}, update)
+
+
 @api_router.post("/uploads/driver-doc")
-async def upload_driver_doc(docType: str = Form(...), file: UploadFile = File(...),
+async def upload_driver_doc(docType: str = Form(...), file: UploadFile = File(...), expiresAt: str = Form(""),
                             driver: dict = Depends(get_current_driver)):
-    rec = await _store_upload(file, "driver", driver["id"], docType)
-    await db.drivers.update_one(
-        {"id": driver["id"]},
-        {"$push": {"documents": {"type": docType, "fileId": rec["id"],
-                                 "originalFilename": rec["original_filename"], "uploadedAt": rec["created_at"]}}},
-    )
-    return {"fileId": rec["id"], "docType": docType}
+    rec = await _store_upload(file, "driver", driver["id"], verification.normalise_doc_type(docType))
+    await _record_driver_doc(driver, _doc_entry(docType, rec, expiresAt))
+    return {"fileId": rec["id"], "docType": verification.normalise_doc_type(docType), "status": "submitted"}
 
 
 @api_router.post("/uploads/job-photo")
@@ -1306,6 +1398,7 @@ class DocBase64Input(BaseModel):
     docType: str
     filename: str = "document.jpg"
     dataUrl: str
+    expiresAt: str = ""
 
 
 class PhotoBase64Input(BaseModel):
@@ -1342,13 +1435,10 @@ async def _store_bytes(data: bytes, filename: str, owner_type: str, owner_id: st
 
 @api_router.post("/uploads/driver-doc-base64")
 async def upload_driver_doc_base64(data: DocBase64Input, driver: dict = Depends(get_current_driver)):
-    rec = await _store_bytes(_decode_data_url(data.dataUrl), data.filename, "driver", driver["id"], data.docType)
-    await db.drivers.update_one(
-        {"id": driver["id"]},
-        {"$push": {"documents": {"type": data.docType, "fileId": rec["id"],
-                                 "originalFilename": rec["original_filename"], "uploadedAt": rec["created_at"]}}},
-    )
-    return {"fileId": rec["id"], "docType": data.docType}
+    key = verification.normalise_doc_type(data.docType)
+    rec = await _store_bytes(_decode_data_url(data.dataUrl), data.filename, "driver", driver["id"], key)
+    await _record_driver_doc(driver, _doc_entry(data.docType, rec, data.expiresAt))
+    return {"fileId": rec["id"], "docType": key, "status": "submitted"}
 
 
 @api_router.post("/uploads/job-photo-base64")
@@ -1358,14 +1448,21 @@ async def upload_job_photo_base64(data: PhotoBase64Input):
 
 
 @api_router.get("/files/{file_id}")
-async def serve_file(file_id: str, authorization: Optional[str] = Header(None), token: Optional[str] = Query(None)):
+async def serve_file(file_id: str, authorization: Optional[str] = Header(None), token: Optional[str] = Query(None),
+                     jobToken: Optional[str] = Query(None)):
     rec = await db.files.find_one({"id": file_id, "is_deleted": False})
     if not rec:
         raise HTTPException(status_code=404, detail="File not found")
     bearer = token or (authorization[7:] if authorization and authorization.startswith("Bearer ") else None)
     role, viewer = await _resolve_viewer(bearer)
     if rec["ownerType"] == "driver":
+        # Identity / licence / insurance documents: the driver themself or staff ONLY.
         allowed = role == "staff" or (role == "driver" and viewer and viewer.get("id") == rec["ownerId"])
+    elif rec.get("docType") == "job-pod":
+        # Proof of delivery: staff, the assigned driver, or the customer via their job token.
+        job = await db.jobs.find_one({"id": rec["ownerId"]}, {"_id": 0, "assignedDriverId": 1, "customerToken": 1})
+        allowed = role == "staff" or (role == "driver" and viewer and job and viewer.get("id") == job.get("assignedDriverId")) \
+            or bool(jobToken and job and job.get("customerToken") == jobToken)
     else:  # job photo — staff or any verified driver
         allowed = role == "staff" or (role == "driver" and viewer and viewer.get("status") == "verified")
     if not allowed:
@@ -1488,7 +1585,11 @@ def _job_customer_view(job: dict, bids: List[dict], assigned: Optional[dict]) ->
         "acceptedAmount": job.get("acceptedAmount"), "reviewed": bool(job.get("reviewed")),
         "rating": job.get("rating"), "expired": _is_expired(job),
         "refundStatus": job.get("refundStatus"),
+        "payoutStatus": job.get("payoutStatus"),
         "dispute": job.get("dispute"),
+        "pod": job.get("pod"), "completedAt": job.get("completedAt"), "statusUpdatedAt": job.get("statusUpdatedAt"),
+        "cancelledAt": job.get("cancelledAt"), "cancelReason": job.get("cancelReason"),
+        "reactivated": bool(job.get("reactivated")), "reactivations": job.get("reactivations", []),
     }
     # Driver contact is unlocked for the customer only after the escrow deposit is paid.
     if paid and assigned:
@@ -1589,9 +1690,24 @@ async def driver_update_status(job_id: str, data: JobStatusInput, driver: dict =
     if new_status not in ("en_route", "loading", "delivered"):
         raise HTTPException(status_code=400, detail="Invalid status update.")
     cur = job.get("status")
+    if cur == new_status and data.clientRef and job.get("statusClientRef") == data.clientRef:
+        return {"ok": True, "status": new_status, "duplicate": True}  # replayed submission (offline retry / double tap)
     if cur not in ACTIVE_FLOW or ACTIVE_FLOW.index(new_status) <= ACTIVE_FLOW.index(cur):
         raise HTTPException(status_code=400, detail="That status change is not allowed from the current state.")
-    await db.jobs.update_one({"id": job_id}, {"$set": {"status": new_status, "statusUpdatedAt": now_iso()}})
+    update: Dict[str, Any] = {"status": new_status, "statusUpdatedAt": now_iso(), "statusClientRef": data.clientRef or None}
+    if new_status == "delivered":
+        pod = data.pod
+        if not pod or (not pod.photos and not pod.signaturePaths):
+            raise HTTPException(status_code=400, detail="Proof of delivery is required: add at least one photo or a signature.")
+        photo_ids = []
+        for i, durl in enumerate(pod.photos[:6]):
+            rec = await _store_bytes(_decode_data_url(durl), f"pod-{i + 1}.jpg", "job", job_id, "job-pod")
+            photo_ids.append(rec["id"])
+        update["pod"] = {"photoFileIds": photo_ids, "signaturePaths": pod.signaturePaths, "recipientName": pod.recipientName.strip(),
+                         "note": pod.note.strip(), "lat": pod.lat, "lng": pod.lng, "at": now_iso(), "by": driver["id"]}
+    res = await db.jobs.update_one({"id": job_id, "status": cur}, {"$set": update})
+    if res.modified_count != 1:
+        raise HTTPException(status_code=409, detail="The job changed while you were updating it. Pull to refresh and try again.")
     status_text = {"en_route": "Your driver is on the way 🚚", "loading": "Your driver has arrived and is loading",
                    "delivered": "Delivered! Please confirm completion"}[new_status]
     await notify(job.get("customerEmail"), status_text,
@@ -1635,7 +1751,8 @@ async def accept_bid(job_id: str, data: AcceptBidInput, request: Request):
 
 
 async def _apply_payment_to_job(txn: dict) -> Optional[dict]:
-    """On paid escrow: assign the driver, hold funds, compute commission, decline other bids."""
+    """On paid escrow: assign the driver, hold funds, compute commission, decline other bids.
+    Atomic on paymentStatus so a duplicate payment event can never re-assign or double count."""
     job = await db.jobs.find_one({"id": txn["jobId"]})
     if not job or job.get("paymentStatus") == "paid":
         return None
@@ -1648,7 +1765,9 @@ async def _apply_payment_to_job(txn: dict) -> Optional[dict]:
         "commission": commission, "driverEarnings": earnings, "paidAt": now_iso(),
         "chargeId": txn.get("chargeId"), "paymentIntentId": txn.get("paymentIntentId"),
     }
-    await db.jobs.update_one({"id": job["id"]}, {"$set": update})
+    res = await db.jobs.update_one({"id": job["id"], "paymentStatus": {"$ne": "paid"}}, {"$set": update})
+    if res.modified_count != 1:
+        return None
     await db.bids.update_one({"id": txn["bidId"]}, {"$set": {"status": "accepted"}})
     await db.bids.update_many(
         {"jobId": job["id"], "id": {"$ne": txn["bidId"]}}, {"$set": {"status": "declined"}}
@@ -1695,26 +1814,65 @@ def _job_as_booking(job: dict) -> dict:
     }
 
 
-# ---------------- Completion + review (customer) ----------------
+# ---------------- Completion + payout approval (customer / admin) ----------------
+# Payout states: held (escrow, job in progress) → awaiting_approval (completed, POD on file, no dispute)
+#              → paid (Stripe transfer) | due (manual payout) → paid.   held + holdReason when blocked.
 async def _attempt_auto_payout(job: dict) -> dict:
-    """Try to auto-transfer the driver's 95% earnings via Stripe Connect.
-
-    Returns the payout fields to set on the job. Falls back to 'due' (manual admin
-    payout) when the driver hasn't completed Stripe Connect onboarding.
-    """
+    """Try to transfer the driver's 95% via Stripe Connect; fall back to 'due' (manual admin payout)."""
     driver = await db.drivers.find_one({"id": job.get("assignedDriverId")})
     earnings = round(float(job.get("driverEarnings") or 0), 2)
     if driver and driver.get("stripeAccountId") and driver.get("payoutsEnabled") and earnings > 0:
         try:
             transfer_id = create_transfer(driver["stripeAccountId"], earnings, job["id"],
                                           source_transaction=job.get("chargeId"))
-            logger.info("Auto-payout £%.2f to driver %s for job %s (transfer %s)",
-                        earnings, driver["id"], job["id"], transfer_id)
+            logger.info("Payout £%.2f to driver %s for job %s (transfer %s)", earnings, driver["id"], job["id"], transfer_id)
             return {"payoutStatus": "paid", "escrowStatus": "released", "payoutPaidAt": now_iso(),
                     "payoutMethod": "stripe_connect", "transferId": transfer_id}
         except Exception as e:  # noqa: BLE001
-            logger.error("Auto-payout transfer failed for job %s: %s", job["id"], e)
+            logger.error("Payout transfer failed for job %s: %s", job["id"], e)
     return {"payoutStatus": "due"}
+
+
+def payout_hold_reason(job: dict) -> Optional[str]:
+    """Why a completed job's payout can't go to approval yet (None = clear)."""
+    if (job.get("dispute") or {}).get("status") == "open":
+        return "dispute_open"
+    if not job.get("pod"):
+        return "missing_pod"
+    return None
+
+
+HOLD_LABELS = {"dispute_open": "Open dispute — resolve it first", "missing_pod": "No proof of delivery on file — driver must add POD or admin records a manual exception"}
+
+
+def completion_payout_fields(job: dict) -> dict:
+    """Payout fields to set when a paid job is marked completed."""
+    if job.get("paymentStatus") != "paid" or not job.get("assignedDriverId"):
+        return {}
+    reason = payout_hold_reason(job)
+    if reason:
+        return {"payoutStatus": "held", "holdReason": reason, "holdSince": now_iso()}
+    return {"payoutStatus": "awaiting_approval", "holdReason": None, "awaitingApprovalSince": now_iso()}
+
+
+async def _mark_job_completed(job: dict, by: str, background_tasks: BackgroundTasks) -> dict:
+    """Shared completion path (customer confirm / admin). Idempotent per job."""
+    payout = completion_payout_fields(job)
+    res = await db.jobs.update_one({"id": job["id"], "status": {"$ne": "completed"}},
+                                   {"$set": {"status": "completed", "completedAt": now_iso(), "completedBy": by, **payout}})
+    if res.modified_count != 1:
+        return {"payoutStatus": job.get("payoutStatus")}
+    job.update({"status": "completed", **payout})
+    background_tasks.add_task(sync_job_calendar, job["id"])
+    driver_id = job.get("assignedDriverId")
+    if driver_id and job.get("paymentStatus") == "paid":
+        await db.drivers.update_one({"id": driver_id}, {"$inc": {"completedJobs": 1, "totalEarnings": round(float(job.get("driverEarnings") or 0), 2)}})
+        held = payout.get("payoutStatus") == "held"
+        await notify(driver_id, "Job completed ✓",
+                     (f"Payout on hold: {HOLD_LABELS.get(payout.get('holdReason'), payout.get('holdReason'))}." if held
+                      else "Completion confirmed — your payout is awaiting StreamVans approval."),
+                     "payout", job["id"], url="/(driver)/earnings")
+    return payout
 
 
 @api_router.post("/jobs/{job_id}/confirm-complete")
@@ -1722,35 +1880,50 @@ async def confirm_complete(job_id: str, background_tasks: BackgroundTasks, token
     job = await db.jobs.find_one({"id": job_id})
     if not job or job.get("customerToken") != token:
         raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") == "completed":
+        return {"ok": True, "status": "completed", "payoutStatus": job.get("payoutStatus")}
     if job.get("status") != "delivered":
         raise HTTPException(status_code=400, detail="The job must be marked delivered before you can confirm completion.")
-
-    payout = await _attempt_auto_payout(job)
-    await db.jobs.update_one(
-        {"id": job_id},
-        {"$set": {"status": "completed", "completedAt": now_iso(), **payout}},
-    )
-    job.update({"status": "completed", **payout})
-    background_tasks.add_task(sync_job_calendar, job_id)
-
-    driver_id = job.get("assignedDriverId")
-    if driver_id:
-        await db.drivers.update_one(
-            {"id": driver_id},
-            {"$inc": {"completedJobs": 1, "totalEarnings": round(float(job.get("driverEarnings") or 0), 2)}},
-        )
-        driver = await db.drivers.find_one({"id": driver_id})
-        if payout.get("payoutStatus") == "due":  # only nudge admin when a manual payout is needed
-            try:
-                send_payout_due_admin(clean(job), driver_card(driver) if driver else {})
-            except Exception as e:  # noqa: BLE001
-                logger.warning("payout-due email skipped: %s", e)
-        paid_now = payout.get("payoutStatus") == "paid"
-        await notify(driver_id, "Job completed ✓",
-                     ("Your payout was sent to your Stripe account." if paid_now
-                      else "The customer confirmed completion — your payout is being processed."),
-                     "payout", job_id, url="/(driver)/earnings")
+    payout = await _mark_job_completed(job, "customer", background_tasks)
     return {"ok": True, "status": "completed", "payoutStatus": payout.get("payoutStatus")}
+
+
+class PayoutApproveInput(BaseModel):
+    note: str = ""
+    overrideHold: bool = False  # authorised manual exception (e.g. POD supplied offline)
+
+
+@api_router.post("/admin/jobs/{job_id}/payout/approve")
+async def admin_approve_payout(job_id: str, data: PayoutApproveInput, staff: dict = Depends(require_staff)):
+    """Release a completed job's payout: Stripe Connect transfer when the driver is onboarded, otherwise 'due' for manual payment."""
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") != "completed" or job.get("paymentStatus") != "paid":
+        raise HTTPException(status_code=400, detail="Only completed, paid jobs can have their payout approved.")
+    if job.get("payoutStatus") in ("paid", "due"):
+        raise HTTPException(status_code=400, detail="This payout has already been approved.")
+    reason = payout_hold_reason(job)
+    if reason == "dispute_open":
+        raise HTTPException(status_code=400, detail=HOLD_LABELS[reason])
+    if reason and not data.overrideHold:
+        raise HTTPException(status_code=400, detail=HOLD_LABELS[reason])
+    if reason and not data.note.strip():
+        raise HTTPException(status_code=400, detail="A reason is required to approve a payout without proof of delivery.")
+    approval = {"by": staff.get("sub"), "at": now_iso(), "note": data.note.strip(), "exception": reason}
+    payout = await _attempt_auto_payout(job)
+    await db.jobs.update_one({"id": job_id}, {"$set": {**payout, "holdReason": None, "payoutApproval": approval}})
+    earnings = round(float(job.get("driverEarnings") or 0), 2)
+    if payout["payoutStatus"] == "paid":
+        await notify(job.get("assignedDriverId"), "Payout released 💸", f"£{earnings:g} for {job.get('jobType', 'your job')} has been sent to your Stripe account.", "payout", job_id, url="/(driver)/earnings")
+    else:
+        await notify(job.get("assignedDriverId"), "Payout approved", f"£{earnings:g} for {job.get('jobType', 'your job')} is approved and will be paid manually by StreamVans.", "payout", job_id, url="/(driver)/earnings")
+        driver = await db.drivers.find_one({"id": job.get("assignedDriverId")})
+        try:
+            send_payout_due_admin(clean(job), driver_card(driver) if driver else {})
+        except Exception as e:  # noqa: BLE001
+            logger.warning("payout-due email skipped: %s", e)
+    return {"ok": True, "payoutStatus": payout["payoutStatus"], "method": payout.get("payoutMethod", "manual")}
 
 
 @api_router.post("/jobs/{job_id}/review")
@@ -1798,10 +1971,11 @@ async def update_location(job_id: str, data: LocationInput, driver: dict = Depen
 
 # ---------------- Disputes ----------------
 async def _open_dispute(job: dict, by: str, reason: str) -> None:
-    await db.jobs.update_one(
-        {"id": job["id"]},
-        {"$set": {"dispute": {"by": by, "reason": reason, "status": "open", "createdAt": now_iso()}}},
-    )
+    update: Dict[str, Any] = {"dispute": {"by": by, "reason": reason, "status": "open", "createdAt": now_iso()}}
+    # Money stays in escrow while a dispute is open — an approved-but-unpaid payout is pulled back on hold.
+    if job.get("payoutStatus") in ("awaiting_approval", "due"):
+        update.update({"payoutStatus": "held", "holdReason": "dispute_open", "holdSince": now_iso()})
+    await db.jobs.update_one({"id": job["id"]}, {"$set": update})
     try:
         send_dispute_admin(clean(job), by, reason)
     except Exception as e:  # noqa: BLE001
@@ -2303,8 +2477,20 @@ async def available_jobs(driver: dict = Depends(get_current_driver)):
 
 # ================= ADMIN (staff) =================
 @api_router.get("/admin/drivers")
-async def admin_list_drivers(staff: dict = Depends(require_staff)):
-    return await db.drivers.find(staff_scope(staff), {"password_hash": 0, "_id": 0}).sort("createdAt", -1).to_list(1000)
+async def admin_list_drivers(staff: dict = Depends(require_staff), status: str = "", q: str = ""):
+    query: Dict[str, Any] = dict(staff_scope(staff))
+    if status:
+        query["status"] = {"$in": status.split(",")}
+    if q.strip():
+        rx = {"$regex": re.escape(q.strip()), "$options": "i"}
+        query["$or"] = [{"name": rx}, {"email": rx}, {"vehicleReg": rx}, {"vehicleType": rx}, {"businessName": rx}]
+    docs = await db.drivers.find(query, {"password_hash": 0, "_id": 0}).sort("createdAt", -1).to_list(1000)
+    out = []
+    for d in docs:
+        v = verification.summary(d)
+        out.append({**d, "verification": v, "docReview": ("awaiting" if v["awaitingReview"] else "complete" if v["allApproved"] else "incomplete"),
+                    "badge": driver_badge(int(d.get("completedJobs", 0)))})
+    return out
 
 
 @api_router.get("/admin/drivers/{driver_id}")
@@ -2312,33 +2498,90 @@ async def admin_driver_detail(driver_id: str, _: dict = Depends(require_staff)):
     d = await db.drivers.find_one({"id": driver_id}, {"password_hash": 0, "_id": 0})
     if not d:
         raise HTTPException(status_code=404, detail="Driver not found")
-    return d
+    active_jobs = await db.jobs.find({"assignedDriverId": driver_id, "status": {"$in": ["accepted", "en_route", "loading", "delivered"]}},
+                                     {"_id": 0, "id": 1, "jobType": 1, "status": 1, "date": 1, "dispatchReview": 1}).to_list(50)
+    active_rounds = await db.courier_rounds.find({"driverId": driver_id, "dispatchStage": {"$in": ["driver_accepted", "dispatched"]}},
+                                                 {"_id": 0, "id": 1, "partnerRouteId": 1, "deliveryDate": 1, "dispatchStage": 1, "dispatchReview": 1}).to_list(50)
+    return {**driver_public(d), "activeJobs": active_jobs, "activeRounds": active_rounds}
+
+
+@api_router.patch("/admin/drivers/{driver_id}/documents/{file_id}")
+async def admin_review_document(driver_id: str, file_id: str, data: DocReviewInput, staff: dict = Depends(require_staff)):
+    """Approve / reject / mark under review one uploaded document — reviewer, time and reason are recorded."""
+    if data.status not in ("under_review", "approved", "rejected"):
+        raise HTTPException(status_code=400, detail="status must be under_review, approved or rejected")
+    if data.status == "rejected" and not data.reason.strip():
+        raise HTTPException(status_code=400, detail="Give the driver a reason so they can resubmit the right document.")
+    d = await db.drivers.find_one({"id": driver_id, "documents.fileId": file_id})
+    if not d:
+        raise HTTPException(status_code=404, detail="Document not found")
+    fields = {"documents.$.status": data.status, "documents.$.reason": data.reason.strip() or None,
+              "documents.$.reviewedBy": staff.get("sub"), "documents.$.reviewedAt": now_iso()}
+    if data.expiresAt:
+        fields["documents.$.expiresAt"] = data.expiresAt[:10]
+    await db.drivers.update_one({"id": driver_id, "documents.fileId": file_id}, {"$set": fields})
+    d = await db.drivers.find_one({"id": driver_id})
+    label = next((r["label"] for r in verification.checklist(d) if r["doc"] and r["doc"]["fileId"] == file_id), "Document")
+    if data.status == "rejected":
+        await notify(driver_id, f"{label} rejected", f"Reason: {data.reason.strip()}. Please upload a new copy from Account → Documents.", "account", url="/(driver)/account")
+    elif data.status == "approved":
+        s = verification.summary(d)
+        await notify(driver_id, f"{label} approved ✓", ("All documents approved — final verification is with the StreamVans team." if s["allApproved"]
+                                                       else f"{s['approved']} of {s['requiredTotal']} required documents approved."), "account", url="/(driver)/account")
+    return {"ok": True, "verification": verification.summary(d), "checklist": verification.checklist(d)}
+
+
+async def _flag_driver_assignments(driver_id: str, reason: str, by: str) -> Dict[str, int]:
+    """Suspension: new work is blocked by status; EXISTING assignments are flagged for dispatch review."""
+    flag = {"dispatchReview": {"reason": reason, "at": now_iso(), "by": by}}
+    j = await db.jobs.update_many({"assignedDriverId": driver_id, "status": {"$in": ["accepted", "en_route", "loading", "delivered"]}}, {"$set": flag})
+    r = await db.courier_rounds.update_many({"driverId": driver_id, "dispatchStage": {"$in": ["driver_accepted", "dispatched"]}}, {"$set": flag})
+    return {"jobs": j.modified_count, "rounds": r.modified_count}
 
 
 @api_router.patch("/admin/drivers/{driver_id}/status")
-async def admin_set_driver_status(driver_id: str, data: DriverStatusInput, _: dict = Depends(require_staff)):
-    if data.status not in {"pending", "verified", "rejected", "suspended"}:
+async def admin_set_driver_status(driver_id: str, data: DriverStatusInput, staff: dict = Depends(require_staff)):
+    if data.status not in verification.DRIVER_STATUSES:
         raise HTTPException(status_code=400, detail="Invalid status")
-    res = await db.drivers.update_one(
-        {"id": driver_id},
-        {"$set": {"status": data.status, "adminNote": data.note, "statusUpdatedAt": now_iso()}},
-    )
-    if not res.matched_count:
+    d = await db.drivers.find_one({"id": driver_id})
+    if not d:
         raise HTTPException(status_code=404, detail="Driver not found")
+    note = data.note.strip()
+    if data.status in ("rejected", "suspended") and not note:
+        raise HTTPException(status_code=400, detail=f"A reason is required to mark a driver {data.status}.")
+    update: Dict[str, Any] = {"status": data.status, "adminNote": note, "statusUpdatedAt": now_iso(), "statusUpdatedBy": staff.get("sub")}
     if data.status == "verified":
-        await notify(driver_id, "You're verified! ✅", "Your driver account is approved — you can now bid on jobs.",
-                     "account", url="/(driver)")
+        blocker = verification.can_verify(d)
+        if blocker and not data.override:
+            raise HTTPException(status_code=400, detail=blocker + ". Approve the documents first, or record a manual exception with a reason.")
+        if blocker and not note:
+            raise HTTPException(status_code=400, detail="A reason is required for a manual verification exception.")
+        update["verifiedAt"] = now_iso()
+        update["verifiedBy"] = staff.get("sub")
+        update["verificationException"] = {"by": staff.get("sub"), "at": now_iso(), "reason": note, "missing": verification.summary(d)["blockers"]} if blocker else None
+    history = {"status": data.status, "by": staff.get("sub"), "at": now_iso(), "reason": note or None}
+    await db.drivers.update_one({"id": driver_id}, {"$set": update, "$push": {"statusHistory": history}})
+    flagged = {}
+    if data.status == "suspended":
+        flagged = await _flag_driver_assignments(driver_id, f"Driver suspended: {note}", staff.get("sub"))
+        await db.drivers.update_one({"id": driver_id}, {"$set": {"online": False}})
+    if data.status == "verified":
+        await notify(driver_id, "You're verified! ✅", "Your driver account is approved — you can now bid on jobs and receive routes.", "account", url="/(driver)")
     elif data.status in ("rejected", "suspended"):
-        await notify(driver_id, "Account update", f"Your driver account status changed to {data.status}. {data.note or ''}".strip(),
-                     "account", url="/(driver)/account")
-    return {"ok": True, "status": data.status}
+        await notify(driver_id, "Account update", f"Your driver account is now {data.status}. Reason: {note}", "account", url="/(driver)/account")
+    return {"ok": True, "status": data.status, "flaggedAssignments": flagged}
 
 
 @api_router.get("/admin/jobs")
-async def admin_list_jobs(staff: dict = Depends(require_staff)):
-    jobs = await db.jobs.find(staff_scope(staff), {"_id": 0}).sort("createdAt", -1).to_list(1000)
+async def admin_list_jobs(staff: dict = Depends(require_staff), includeArchived: bool = False):
+    q = dict(staff_scope(staff))
+    if not includeArchived:
+        q["archived"] = {"$ne": True}
+    jobs = await db.jobs.find(q, {"_id": 0, "customerToken": 0}).sort("createdAt", -1).to_list(1000)
     for j in jobs:
         j["expired"] = _is_expired(j)
+        j["hasPod"] = bool(j.get("pod"))
+        j["holdLabel"] = HOLD_LABELS.get(j.get("holdReason")) if j.get("payoutStatus") == "held" and j.get("status") == "completed" else None
     return jobs
 
 
@@ -2347,12 +2590,29 @@ async def admin_job_bids(job_id: str, _: dict = Depends(require_staff)):
     return await _bids_for_job(job_id)
 
 
+@api_router.get("/admin/jobs/{job_id}")
+async def admin_job_detail(job_id: str, _: dict = Depends(require_staff)):
+    """One job with everything staff need to act: money split, payout state, POD, bids, driver and the audit trail."""
+    job = await db.jobs.find_one({"id": job_id}, {"_id": 0, "customerToken": 0})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    driver = await db.drivers.find_one({"id": job.get("assignedDriverId")}) if job.get("assignedDriverId") else None
+    hold = job.get("holdReason") if job.get("payoutStatus") == "held" and job.get("status") == "completed" else None
+    return {**job, "expired": _is_expired(job), "hasPod": bool(job.get("pod")),
+            "holdLabel": HOLD_LABELS.get(hold) if hold else None,
+            "driver": ({**driver_card(driver), "phone": driver.get("phone"), "email": driver.get("email"),
+                        "payoutsEnabled": bool(driver.get("payoutsEnabled"))} if driver else None),
+            "bids": await _bids_for_job(job_id),
+            "canDelete": job.get("paymentStatus") != "paid" and job.get("status") in ("open", "cancelled"),
+            "canArchive": job.get("status") in ("completed", "cancelled") and job.get("payoutStatus") not in ("held", "awaiting_approval", "due") and job.get("refundStatus") != "due"}
+
+
 class AdminAssignInput(BaseModel):
     driverId: str
 
 
 @api_router.post("/admin/jobs/{job_id}/complete")
-async def admin_complete_job(job_id: str, background_tasks: BackgroundTasks, _: dict = Depends(require_staff)):
+async def admin_complete_job(job_id: str, background_tasks: BackgroundTasks, staff: dict = Depends(require_staff)):
     job = await db.jobs.find_one({"id": job_id})
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -2360,19 +2620,51 @@ async def admin_complete_job(job_id: str, background_tasks: BackgroundTasks, _: 
         raise HTTPException(status_code=400, detail="Job is already completed.")
     if job.get("status") == "cancelled":
         raise HTTPException(status_code=400, detail="A cancelled job can't be completed.")
-    payout = {}
-    if job.get("paymentStatus") == "paid" and job.get("assignedDriverId"):
-        payout = await _attempt_auto_payout(job)
-    await db.jobs.update_one({"id": job_id}, {"$set": {"status": "completed", "completedAt": now_iso(), **payout}})
-    job.update({"status": "completed", **payout})
-    background_tasks.add_task(sync_job_calendar, job_id)
-    driver_id = job.get("assignedDriverId")
-    if driver_id and job.get("paymentStatus") == "paid":
-        await db.drivers.update_one(
-            {"id": driver_id},
-            {"$inc": {"completedJobs": 1, "totalEarnings": round(float(job.get("driverEarnings") or 0), 2)}},
-        )
+    payout = await _mark_job_completed(job, f"staff:{staff.get('sub')}", background_tasks)
     return {"ok": True, "status": "completed", "payoutStatus": payout.get("payoutStatus")}
+
+
+class AdminReasonInput(BaseModel):
+    reason: str
+
+
+@api_router.post("/admin/jobs/{job_id}/cancel")
+async def admin_cancel_job(job_id: str, data: AdminReasonInput, background_tasks: BackgroundTasks, staff: dict = Depends(require_staff)):
+    """Authorised cancellation with a recorded reason. Paid jobs → refund due; funds are never paid out."""
+    if not data.reason.strip():
+        raise HTTPException(status_code=400, detail="A reason is required.")
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") in ("completed", "cancelled"):
+        raise HTTPException(status_code=400, detail=f"A {job['status']} job can't be cancelled.")
+    update = {"status": "cancelled", "cancelledAt": now_iso(), "cancelReason": data.reason.strip(), "cancelledBy": staff.get("sub")}
+    if job.get("paymentStatus") == "paid":
+        update["refundStatus"] = "due"
+        update["payoutStatus"] = "cancelled"
+    await db.jobs.update_one({"id": job_id}, {"$set": update, "$push": {"audit": {"action": "cancelled", "by": staff.get("sub"), "at": update["cancelledAt"], "reason": update["cancelReason"]}}})
+    await db.bids.update_many({"jobId": job_id, "status": "submitted"}, {"$set": {"status": "declined"}})
+    background_tasks.add_task(delete_job_calendar, job_id)
+    await notify(job.get("customerEmail"), "Job cancelled", f"Your {job.get('jobType', 'job')} was cancelled by StreamVans: {data.reason.strip()}", "status", job_id,
+                 url=f"/(customer)/job/{job_id}?token={job.get('customerToken', '')}")
+    if job.get("assignedDriverId"):
+        await notify(job["assignedDriverId"], "Job cancelled", f"{job.get('jobType', 'Job')} was cancelled by StreamVans: {data.reason.strip()}", "status", job_id, url="/(driver)/my-jobs")
+    return {"ok": True, "status": "cancelled", "refund": update.get("refundStatus") == "due"}
+
+
+@api_router.post("/admin/jobs/{job_id}/archive")
+async def admin_archive_job(job_id: str, data: AdminReasonInput, staff: dict = Depends(require_staff)):
+    """Hide a finished job from day-to-day lists. Nothing is deleted — reference, messages, POD and money history stay."""
+    job = await db.jobs.find_one({"id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") not in ("completed", "cancelled"):
+        raise HTTPException(status_code=400, detail="Only completed or cancelled jobs can be archived.")
+    if job.get("payoutStatus") in ("held", "awaiting_approval", "due") or job.get("refundStatus") == "due":
+        raise HTTPException(status_code=400, detail="Settle the payout / refund before archiving this job.")
+    await db.jobs.update_one({"id": job_id}, {"$set": {"archived": True, "archivedAt": now_iso(), "archivedBy": staff.get("sub"), "archiveReason": data.reason.strip()},
+                                              "$push": {"audit": {"action": "archived", "by": staff.get("sub"), "at": now_iso(), "reason": data.reason.strip()}}})
+    return {"ok": True, "archived": True}
 
 
 @api_router.post("/admin/jobs/{job_id}/assign")
@@ -2396,35 +2688,43 @@ async def admin_assign_job(job_id: str, data: AdminAssignInput, background_tasks
 
 @api_router.delete("/admin/jobs/{job_id}")
 async def admin_delete_job(job_id: str, _: dict = Depends(require_staff)):
+    """Hard delete is only for jobs that never had money or work attached (open/cancelled, unpaid). Otherwise archive."""
     job = await db.jobs.find_one({"id": job_id})
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    if job.get("payoutStatus") in ("held", "due"):
-        raise HTTPException(status_code=400, detail="This job has customer funds in escrow. Release the payout or issue a refund before deleting.")
+    if job.get("paymentStatus") == "paid" or job.get("status") not in ("open", "cancelled"):
+        raise HTTPException(status_code=400, detail="Paid, active or completed jobs can't be deleted — use Archive so the booking reference, messages and financial history are preserved.")
     await delete_job_calendar(job_id)
     await db.jobs.delete_one({"id": job_id})
     await db.bids.delete_many({"jobId": job_id})
     return {"ok": True}
 
 
+PAYOUT_STATES = ["held", "awaiting_approval", "due", "paid"]
+
+
 @api_router.get("/admin/payouts")
 async def admin_payouts(staff: dict = Depends(require_staff)):
-    """Jobs with funds in escrow: 'held' (in progress) or 'due' (completed, awaiting payout)."""
+    """Escrow ledger per job: held (in progress / blocked), awaiting_approval, due (approved, manual), paid."""
     jobs = await db.jobs.find(
-        {"payoutStatus": {"$in": ["held", "due", "paid"]}, **staff_scope(staff)}, {"_id": 0}
+        {"payoutStatus": {"$in": PAYOUT_STATES}, **staff_scope(staff)}, {"_id": 0}
     ).sort("paidAt", -1).to_list(1000)
     out = []
     for j in jobs:
         d = await db.drivers.find_one({"id": j.get("assignedDriverId")})
+        hold = j.get("holdReason") if j.get("payoutStatus") == "held" and j.get("status") == "completed" else None
         out.append({
             "id": j["id"], "jobType": j.get("jobType"), "status": j.get("status"),
             "payoutStatus": j.get("payoutStatus"), "amount": j.get("acceptedAmount"),
             "acceptedAmount": j.get("acceptedAmount"),
             "commission": j.get("commission"), "driverEarnings": j.get("driverEarnings"),
             "paidAt": j.get("paidAt"), "completedAt": j.get("completedAt"),
-            "payoutPaidAt": j.get("payoutPaidAt"),
+            "payoutPaidAt": j.get("payoutPaidAt"), "payoutMethod": j.get("payoutMethod"),
+            "holdReason": hold, "holdLabel": HOLD_LABELS.get(hold) if hold else None,
+            "hasPod": bool(j.get("pod")), "payoutApproval": j.get("payoutApproval"),
             "driver": driver_card(d) if d else {"name": "—"},
             "driverPhone": d.get("phone") if d else None, "driverEmail": d.get("email") if d else None,
+            "driverPayoutsEnabled": bool(d and d.get("payoutsEnabled")),
         })
     return out
 
@@ -2509,16 +2809,18 @@ async def admin_disputes(staff: dict = Depends(require_staff)):
 
 
 @api_router.patch("/admin/jobs/{job_id}/dispute")
-async def admin_resolve_dispute(job_id: str, data: DisputeResolveInput, _: dict = Depends(require_staff)):
+async def admin_resolve_dispute(job_id: str, data: DisputeResolveInput, staff: dict = Depends(require_staff)):
     job = await db.jobs.find_one({"id": job_id})
     if not job or not job.get("dispute"):
         raise HTTPException(status_code=404, detail="No dispute on this job.")
-    await db.jobs.update_one(
-        {"id": job_id},
-        {"$set": {"dispute.status": "resolved", "dispute.resolution": data.resolution,
-                  "dispute.resolvedAt": now_iso()}},
-    )
-    return {"ok": True, "status": "resolved"}
+    update = {"dispute.status": "resolved", "dispute.resolution": data.resolution,
+              "dispute.resolvedAt": now_iso(), "dispute.resolvedBy": staff.get("sub")}
+    # A completed job whose payout was blocked ONLY by this dispute moves on to approval.
+    if job.get("status") == "completed" and job.get("payoutStatus") == "held" and job.get("holdReason") == "dispute_open":
+        after = {**job, "dispute": {**job["dispute"], "status": "resolved"}}
+        update.update(completion_payout_fields(after))
+    await db.jobs.update_one({"id": job_id}, {"$set": update})
+    return {"ok": True, "status": "resolved", "payoutStatus": update.get("payoutStatus", job.get("payoutStatus"))}
 
 
 @api_router.patch("/admin/drivers/{driver_id}/featured")
@@ -2530,36 +2832,70 @@ async def admin_set_featured(driver_id: str, data: FeaturedInput, _: dict = Depe
 
 
 @api_router.get("/admin/reporting")
-async def admin_reporting(staff: dict = Depends(require_staff)):
+async def admin_reporting(staff: dict = Depends(require_staff), period: str = "all"):
+    """Payments & earnings, calculated from the underlying job/booking records.
+    period: week | month | all — applies to money measures (by paidAt) and bookings (by createdAt)."""
     scope = staff_scope(staff)
-    jobs = await db.jobs.find(scope, {"_id": 0}).to_list(5000)
-    paid = [j for j in jobs if j.get("paymentStatus") == "paid"]
+    jobs = await db.jobs.find({**scope, "archived": {"$ne": True}}, {"_id": 0}).to_list(5000)
+    now = datetime.now(timezone.utc)
+    since = None
+    if period == "week":
+        since = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    elif period == "month":
+        since = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    since_iso = since.isoformat() if since else None
+
+    def in_period(ts: Optional[str]) -> bool:
+        return not since_iso or (ts or "") >= since_iso
+
+    paid = [j for j in jobs if j.get("paymentStatus") == "paid" and in_period(j.get("paidAt"))]
     completed = [j for j in jobs if j.get("status") == "completed"]
     gmv = sum(float(j.get("acceptedAmount") or 0) for j in paid)
     commission = sum(float(j.get("commission") or 0) for j in paid)
     driver_earnings = sum(float(j.get("driverEarnings") or 0) for j in paid)
-    payouts_due = sum(float(j.get("driverEarnings") or 0) for j in jobs if j.get("payoutStatus") == "due")
+
+    def payout_sum(*states: str) -> float:
+        return round(sum(float(j.get("driverEarnings") or 0) for j in jobs if j.get("payoutStatus") in states), 2)
+
+    held_jobs = [j for j in jobs if j.get("payoutStatus") == "held" and j.get("status") == "completed"]
     refunds_due = sum(float(j.get("acceptedAmount") or 0) for j in jobs if j.get("refundStatus") == "due")
+    refunds_done = sum(float(j.get("acceptedAmount") or 0) for j in jobs if j.get("refundStatus") == "refunded" and in_period(j.get("refundedAt")))
     open_disputes = len([j for j in jobs if (j.get("dispute") or {}).get("status") == "open"])
     drivers = await db.drivers.find(scope, {"_id": 0, "status": 1, "featured": 1}).to_list(2000)
-    bookings_count = await db.bookings.count_documents(scope)
+    bq: Dict[str, Any] = dict(scope)
+    if since_iso:
+        bq["createdAt"] = {"$gte": since_iso}
+    bookings = await db.bookings.find(bq, {"_id": 0, "total": 1, "amountPaid": 1, "paymentStatus": 1, "status": 1, "category": 1}).to_list(5000)
+    direct_paid = [b for b in bookings if b.get("paymentStatus") in ("paid", "deposit_paid")]
+    direct_revenue = sum(float(b.get("amountPaid") or b.get("total") or 0) for b in direct_paid)
     return {
+        "period": period, "periodLabel": {"week": "This week", "month": "This month"}.get(period, "All time"),
+        "periodSince": since_iso,
         "totalJobs": len(jobs),
         "openJobs": len([j for j in jobs if j.get("status") == "open"]),
         "activeJobs": len([j for j in jobs if j.get("status") in ("accepted", "en_route", "loading", "delivered")]),
         "completedJobs": len(completed),
         "cancelledJobs": len([j for j in jobs if j.get("status") == "cancelled"]),
+        # --- money, each a separate measure ---
+        "customerPayments": round(gmv, 2),          # gross marketplace payment volume (escrow in)
         "gmv": round(gmv, 2),
-        "commission": round(commission, 2),
+        "commission": round(commission, 2),          # 5% marketplace commission
+        "directRevenue": round(direct_revenue, 2),   # StreamVans-operated bookings (direct) paid/deposits
         "driverEarnings": round(driver_earnings, 2),
-        "payoutsDue": round(payouts_due, 2),
+        "payoutsAwaitingApproval": payout_sum("awaiting_approval"),
+        "payoutsHeld": round(sum(float(j.get("driverEarnings") or 0) for j in held_jobs), 2),
+        "payoutsDue": payout_sum("due"),
+        "payoutsCompleted": round(sum(float(j.get("driverEarnings") or 0) for j in jobs if j.get("payoutStatus") == "paid" and in_period(j.get("payoutPaidAt"))), 2),
         "refundsDue": round(refunds_due, 2),
+        "refundsCompleted": round(refunds_done, 2),
+        "heldReasons": [{"id": j["id"], "jobType": j.get("jobType"), "reason": j.get("holdReason"), "label": HOLD_LABELS.get(j.get("holdReason"), j.get("holdReason"))} for j in held_jobs],
         "openDisputes": open_disputes,
         "totalDrivers": len(drivers),
         "verifiedDrivers": len([d for d in drivers if d.get("status") == "verified"]),
         "pendingDrivers": len([d for d in drivers if d.get("status") == "pending"]),
         "featuredDrivers": len([d for d in drivers if d.get("featured")]),
-        "totalBookings": bookings_count,
+        "totalBookings": len(bookings),
+        "discontinuedBookingsPending": len([b for b in bookings if services.is_discontinued_category(b.get("category")) and b.get("status") not in ("Cancelled", "Completed")]),
     }
 
 
@@ -2853,12 +3189,28 @@ async def admin_alerts(staff=Depends(require_staff)):
     uncovered = [r for r in open_rounds if r["dispatchStage"] == "awaiting_driver" and r.get("deliveryDate") == today]
     incidents = await db.courier_incidents.find({"status": "open"}, {"_id": 0}).sort("at", -1).to_list(50)
     enquiries = await db.quote_requests.count_documents({**scope, "status": {"$in": ["new", "open", None]}}) if "quote_requests" in await db.list_collection_names() else 0
+    # v3: discontinued-service bookings still outstanding, verified badges without approved documents,
+    # assignments flagged for dispatch review (driver suspended), payouts awaiting approval / held.
+    disc = await db.bookings.find({**scope, "category": {"$in": sorted(services.DISCONTINUED_CATEGORIES)}, "status": {"$nin": ["Cancelled", "Completed"]}, "date": {"$gte": today}},
+                                  {"_id": 0, "id": 1, "package": 1, "date": 1, "customerName": 1, "status": 1, "category": 1}).sort("date", 1).to_list(100)
+    verified = await db.drivers.find({**scope, "status": "verified"}, {"_id": 0, "id": 1, "name": 1, "documents": 1, "verificationException": 1, "status": 1}).to_list(500)
+    badge_issues = [{"id": d["id"], "name": d.get("name"), "missing": verification.summary(d)["blockers"]} for d in verified if not verification.summary(d)["badgeConsistent"]]
+    review_jobs = await db.jobs.find({**scope, "dispatchReview": {"$exists": True}, "status": {"$in": ["accepted", "en_route", "loading", "delivered"]}},
+                                     {"_id": 0, "id": 1, "jobType": 1, "date": 1, "dispatchReview": 1}).to_list(50)
+    review_rounds = await db.courier_rounds.find({**scope, "dispatchReview": {"$exists": True}, "dispatchStage": {"$in": ["driver_accepted", "dispatched"]}},
+                                                 {"_id": 0, "id": 1, "partnerRouteId": 1, "deliveryDate": 1, "dispatchReview": 1}).to_list(50)
+    payouts_awaiting = await db.jobs.count_documents({**scope, "payoutStatus": "awaiting_approval"})
+    payouts_held = await db.jobs.count_documents({**scope, "payoutStatus": "held", "status": "completed"})
     unread = len([a for a in stored if not a.get("read")])
-    total = unread + len(pending_drivers) + len(open_disputes) + len(exceptions) + len(late_rounds) + len(uncovered) + len(incidents)
+    total = (unread + len(pending_drivers) + len(open_disputes) + len(exceptions) + len(late_rounds) + len(uncovered) + len(incidents)
+             + len(disc) + len(badge_issues) + len(review_jobs) + len(review_rounds) + payouts_awaiting + payouts_held)
     return {"today": today, "unreadStored": unread, "total": total, "stored": stored,
             "pendingDrivers": pending_drivers, "openDisputes": open_disputes, "payoutsDue": payouts_due, "refundsDue": refunds_due,
+            "payoutsAwaitingApproval": payouts_awaiting, "payoutsHeld": payouts_held,
             "parcelExceptions": exceptions, "lateRounds": late_rounds, "uncoveredRounds": uncovered, "incidents": incidents,
             "pendingEnquiries": enquiries,
+            "discontinuedBookings": disc, "verificationIssues": badge_issues,
+            "dispatchReviewJobs": review_jobs, "dispatchReviewRounds": review_rounds,
             "websiteSync": {"status": website_sync.state.get("status"), "lastSyncAt": website_sync.state.get("lastSyncAt"),
                             "lastChangedAt": website_sync.state.get("lastChangedAt"), "lastChanges": website_sync.state.get("lastChanges", [])}}
 
@@ -2949,6 +3301,10 @@ courier.bind(db=db, require_staff=require_staff, get_current_driver=get_current_
              send_message=messaging.send_message, parcel_text=messaging.t_parcel, driver_text=messaging.t_driver)
 messaging.bind(db, PUBLIC_BASE_URL)
 app.include_router(courier.router)
+import depot_staff  # noqa: E402
+depot_staff.bind(db=db, require_staff=require_staff, staff_scope=staff_scope)
+app.include_router(depot_staff.router)
+app.include_router(depot_staff.admin_router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -3248,6 +3604,21 @@ async def _reminder_loop():
         await asyncio.sleep(3600)  # hourly
 
 
+async def _backfill_verification():
+    """Legacy data honesty: demo/review drivers seeded as 'verified' with no documents get an explicit
+    recorded exception (so the badge is consistent); real verified drivers without approved documents
+    stay verified but surface in Alerts → 'Verification issues' for staff to review."""
+    async for d in db.drivers.find({"status": "verified"}, {"id": 1, "documents": 1, "verificationException": 1, "demo": 1, "email": 1}):
+        if d.get("verificationException"):
+            continue
+        if verification.summary(d)["allApproved"]:
+            continue
+        if d.get("demo") or (d.get("email") or "").lower() in DEMO_EMAILS:
+            await db.drivers.update_one({"id": d["id"]}, {"$set": {"verificationException": {
+                "by": "system", "at": now_iso(), "reason": "Demonstration / App Review account — not a real verification",
+                "missing": verification.summary(d)["blockers"]}}})
+
+
 @app.on_event("startup")
 async def on_startup():
     try:
@@ -3265,7 +3636,9 @@ async def on_startup():
         await seed()
         await seed_review_account()
         await _tag_demo_rows()
+        await _backfill_verification()
         await courier.seed_demo()
+        await depot_staff.seed_demo()
         asyncio.create_task(_reminder_loop())
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Index creation skipped: {e}")

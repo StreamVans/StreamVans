@@ -49,7 +49,7 @@ export default function CustomerAccount() {
           <Text style={styles.sectionTitle}>Legal</Text>
           {LEGAL.map((l, i) => (
             <View key={l.slug}>
-              <ListRow icon="document-text" title={l.title} onPress={() => router.push(`/(customer)/legal/${l.slug}`)} />
+              <ListRow icon="document-text" title={l.title} onPress={() => router.push(`/legal/${l.slug}` as any)} />
               {i < LEGAL.length - 1 && <Divider />}
             </View>
           ))}

@@ -17,12 +17,16 @@ export const LEGAL: LegalDoc[] = [
         body: "StreamVans Ltd may refuse or reschedule jobs where safety, legality, vehicle capacity or access conditions are unsuitable.",
       },
       {
-        heading: "Vehicle rental",
-        body: "Self-drive rentals require valid licence checks, ID verification and acceptance of insurance terms. Customers are responsible for fines, fuel, damage, mileage excess, congestion/ULEZ/tolls and late returns.",
+        heading: "Services",
+        body: "StreamVans provides Home & Office Removals, Single-Item Delivery and Business Deliveries & Parcel Rounds. Vehicle rental and vehicle transportation are no longer offered.",
       },
       {
         heading: "Insurance",
         body: "Goods in Transit cover up to £10,000 (removals), Cargo cover up to £15,000 per load (logistics) and Public Liability £5 million are included where stated.",
+      },
+      {
+        heading: "Marketplace quotes",
+        body: "When you accept a driver's quote you pay securely by card and the funds are held until the job is completed with proof of delivery. Driver payouts are released after StreamVans reviews completion.",
       },
     ],
   },

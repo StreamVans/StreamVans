@@ -1,34 +1,44 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
-import { router } from "expo-router";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { ScreenHeader } from "@/src/components/Header";
-import { Button, Card, Chip, Field, Input, Loader, SectionTitle, Segmented, Stepper } from "@/src/components/ui";
+import { Button, Card, Chip, Field, Input, Loader, SectionTitle, Stepper } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
 import { AddressPicker } from "@/src/components/SavedAddresses";
 import { useAuth } from "@/src/context/AuthContext";
-import { createBooking, getConfig, getQuote } from "@/src/api/client";
+import { createBooking, getConfig, getQuote, requestQuote } from "@/src/api/client";
 import { gbp, nextDays } from "@/src/utils/format";
 import { colors, fonts, radius, spacing } from "@/src/theme/theme";
 
 const DAYS = nextDays(14);
+const SERVICE_ICON: Record<string, string> = { removals: "home-outline", single_item: "cube-outline", business: "business-outline" };
 
-function Checkbox({ checked, label, onToggle, testID }: { checked: boolean; label: string; onToggle: () => void; testID?: string }) {
+/** Consent row — tapping the box/label toggles; the "View" link opens the policy in-app without toggling. */
+function Checkbox({ checked, label, onToggle, policy, testID }: { checked: boolean; label: string; onToggle: () => void; policy?: string; testID?: string }) {
   return (
-    <Pressable onPress={onToggle} style={styles.check} testID={testID}>
-      <View style={[styles.checkBox, checked && { backgroundColor: colors.brand, borderColor: colors.brand }]}>
-        {checked && <Ionicons name="checkmark" size={14} color="#fff" />}
-      </View>
-      <Text style={styles.checkLabel}>{label}</Text>
-    </Pressable>
+    <View style={styles.check}>
+      <Pressable onPress={onToggle} style={styles.checkMain} testID={testID} accessibilityRole="checkbox" accessibilityState={{ checked }} accessibilityLabel={label}>
+        <View style={[styles.checkBox, checked && { backgroundColor: colors.brand, borderColor: colors.brand }]}>
+          {checked && <Ionicons name="checkmark" size={14} color={colors.onBrand} />}
+        </View>
+        <Text style={styles.checkLabel}>{label}</Text>
+      </Pressable>
+      {policy ? (
+        <Pressable onPress={() => router.push(`/legal/${policy}` as any)} hitSlop={10} accessibilityRole="link" accessibilityLabel={`View ${label}`} testID={testID ? `${testID}-view` : undefined}>
+          <Text style={styles.checkLink}>View</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
 export default function Book() {
   const toast = useToast();
   const { profile } = useAuth();
+  const { service: serviceParam } = useLocalSearchParams<{ service?: string }>();
   const [config, setConfig] = useState<any>(null);
-  const [category, setCategory] = useState<string>("");
+  const [serviceKey, setServiceKey] = useState<string>("");
   const [pkgId, setPkgId] = useState<string>("");
   const [fields, setFields] = useState<any>({});
   const [date, setDate] = useState(DAYS[1].iso);
@@ -39,30 +49,39 @@ export default function Book() {
   const [notes, setNotes] = useState("");
   const [policies, setPolicies] = useState({ terms: false, privacy: false, insurance: false, accuracy: false });
   const [submitting, setSubmitting] = useState(false);
+  const [enquiry, setEnquiry] = useState("");
+  const [enquiring, setEnquiring] = useState(false);
 
   useEffect(() => {
     getConfig().then((c) => {
       setConfig(c);
-      setCategory(c.categories[0]);
+      const keys = (c.services || []).map((s: any) => s.key);
+      setServiceKey(keys.includes(serviceParam) ? String(serviceParam) : keys[0] || "");
       setSlot(c.timeSlots[0]);
     }).catch((e) => toast.show(e.message, "error"));
   }, []);
 
-  const packages = useMemo(() => (config ? config.packages[category] || [] : []), [config, category]);
+  // Deep link from Home ("Our services") can change after the config is loaded.
+  useEffect(() => {
+    if (config && serviceParam && (config.services || []).some((s: any) => s.key === serviceParam)) setServiceKey(String(serviceParam));
+  }, [serviceParam, config]);
+
+  const service = useMemo(() => (config?.services || []).find((s: any) => s.key === serviceKey), [config, serviceKey]);
+  const category: string = service?.category || "";
+  const packages = useMemo(() => service?.packages || [], [service]);
   const pkg = useMemo(() => packages.find((p: any) => p.id === pkgId), [packages, pkgId]);
 
-  // reset package + fields when category changes
+  // reset package + fields when the service changes
   useEffect(() => {
     if (packages.length) {
       setPkgId(packages[0].id);
     }
-  }, [category, config]);
+  }, [serviceKey, config]);
 
   // sensible default fields per package
   useEffect(() => {
     if (!pkg) return;
     const f: any = {};
-    if (pkg.type === "rental") { f.rentalPeriod = "Daily"; f.quantity = 1; }
     if (pkg.type === "hourly") f.hours = pkg.minHours || 1;
     if (pkg.type === "perMile" || pkg.type === "perMileDrops") f.miles = 10;
     if (pkg.type === "daily") f.days = 1;
@@ -79,6 +98,21 @@ export default function Book() {
   const setField = (k: string, v: any) => setFields((p: any) => ({ ...p, [k]: v }));
   const allPolicies = policies.terms && policies.privacy && policies.insurance && policies.accuracy;
   const deposit = quote ? +(quote.total * 0.3).toFixed(2) : 0;
+
+  const sendEnquiry = async () => {
+    if (!enquiry.trim()) return toast.show("Tell us a little about your volumes and areas", "error");
+    if (!profile?.phone) return toast.show("Add a phone number in your account first", "error");
+    setEnquiring(true);
+    try {
+      await requestQuote({ name: profile.name, email: profile.email, phone: profile.phone, serviceType: "Parcel rounds", description: enquiry.trim() });
+      toast.show("Enquiry sent — we'll quote your parcel rounds shortly", "success");
+      setEnquiry("");
+    } catch (e: any) {
+      toast.show(e.message || "Could not send enquiry", "error");
+    } finally {
+      setEnquiring(false);
+    }
+  };
 
   const submit = async () => {
     if (!allPolicies) return toast.show("Please accept all policies", "error");
@@ -105,44 +139,68 @@ export default function Book() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScreenHeader title="Book a service" subtitle="Instant price · pay 30% deposit" />
+      <ScreenHeader title="Book a service" subtitle="StreamVans price · pay a 30% deposit to confirm" />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxxl }} keyboardShouldPersistTaps="handled">
-        <SectionTitle title="1. Choose a category" />
-        <Segmented options={config.categories.map((c: string) => ({ key: c, label: c }))} value={category} onChange={setCategory} />
+        <SectionTitle title="1. Choose a service" />
+        <View style={{ gap: spacing.sm }}>
+          {(config.services || []).map((s: any) => {
+            const active = s.key === serviceKey;
+            return (
+              <Card key={s.key} flat onPress={() => setServiceKey(s.key)} style={active ? styles.pkgActive : undefined} testID={`book-service-${s.key}`}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+                  <View style={[styles.servIcon, active && { backgroundColor: colors.brandTint }]}><Ionicons name={(SERVICE_ICON[s.key] || "cube-outline") as any} size={22} color={active ? colors.brand : colors.brandDark} /></View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.servName} numberOfLines={2}>{s.name}</Text>
+                    <Text style={styles.servShort} numberOfLines={2}>{s.short}</Text>
+                  </View>
+                  {s.from?.amount ? (
+                    <View style={{ alignItems: "flex-end" }}>
+                      <Text style={styles.fromLabel}>from</Text>
+                      <Text style={styles.fromAmt}>£{Number(s.from.amount).toFixed(0)}</Text>
+                      <Text style={styles.fromUnit} numberOfLines={1}>{s.from.unit}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              </Card>
+            );
+          })}
+        </View>
 
         <View style={{ height: spacing.lg }} />
         <SectionTitle title="2. Choose a package" />
         <View style={{ gap: spacing.sm }}>
           {packages.map((p: any) => (
-            <Card key={p.id} flat onPress={() => setPkgId(p.id)} style={pkgId === p.id ? styles.pkgActive : undefined}>
+            <Card key={p.id} flat onPress={() => setPkgId(p.id)} style={pkgId === p.id ? styles.pkgActive : undefined} testID={`book-pkg-${p.id}`}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
                 <Ionicons name={pkgId === p.id ? "radio-button-on" : "radio-button-off"} size={20} color={pkgId === p.id ? colors.brand : colors.textMuted} />
-                <Text style={styles.pkgName}>{p.name}</Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.pkgName}>{p.name}</Text>
+                  {p.price?.conditions ? <Text style={styles.pkgCond} numberOfLines={2}>{p.price.conditions}</Text> : null}
+                </View>
+                {p.price?.amount ? <Text style={styles.pkgPrice}>£{Number(p.price.amount).toFixed(p.price.amount % 1 ? 2 : 0)} <Text style={styles.pkgUnit}>{p.price.unit}</Text></Text> : null}
               </View>
             </Card>
           ))}
         </View>
+        <Text style={styles.exVat}>Prices shown ex-VAT. VAT (20%) is added to your quote below.</Text>
+
+        {service?.enquiry ? (
+          <Card flat style={{ marginTop: spacing.md }} testID="parcel-rounds-enquiry">
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.sm }}>
+              <Ionicons name="repeat" size={18} color={colors.brand} />
+              <Text style={styles.enqTitle}>{service.enquiry.label}</Text>
+            </View>
+            <Text style={styles.enqNote}>{service.enquiry.note}</Text>
+            <Input value={enquiry} onChangeText={setEnquiry} placeholder="e.g. 120 parcels/day across DD1–DD5, Mon–Fri" multiline style={{ height: 72, textAlignVertical: "top" }} testID="enquiry-text" />
+            <Button small title="Send enquiry" icon="paper-plane" variant="outline" onPress={sendEnquiry} loading={enquiring} style={{ marginTop: spacing.sm }} testID="enquiry-send" />
+          </Card>
+        ) : null}
 
         {pkg && (
           <>
             <View style={{ height: spacing.lg }} />
             <SectionTitle title="3. Details" />
             <Card>
-              {pkg.type === "rental" && (
-                <>
-                  <Field label="Rental period">
-                    <Segmented options={Object.keys(pkg.rates).map((k) => ({ key: k, label: k }))} value={fields.rentalPeriod || "Daily"} onChange={(k) => setField("rentalPeriod", k)} />
-                  </Field>
-                  <Field label="Quantity"><Stepper value={fields.quantity || 1} min={1} onChange={(n) => setField("quantity", n)} /></Field>
-                  <View style={styles.switchRow}>
-                    <Text style={styles.switchLabel}>Excess waiver (£12/day)</Text>
-                    <Switch value={!!fields.excessWaiver} onValueChange={(v) => setField("excessWaiver", v)} trackColor={{ true: colors.brand }} />
-                  </View>
-                  {fields.rentalPeriod === "Daily" && (
-                    <Field label="Extra miles (£0.25/mi)"><Input value={String(fields.extraMiles || "")} onChangeText={(v) => setField("extraMiles", v.replace(/[^0-9]/g, ""))} keyboardType="number-pad" placeholder="0" /></Field>
-                  )}
-                </>
-              )}
               {pkg.type === "hourly" && (
                 <Field label={`Hours (min ${pkg.minHours})`}><Stepper value={fields.hours || pkg.minHours} min={pkg.minHours} onChange={(n) => setField("hours", n)} /></Field>
               )}
@@ -198,9 +256,9 @@ export default function Book() {
             <View style={{ height: spacing.lg }} />
             <SectionTitle title="6. Confirm & agree" />
             <Card flat>
-              <Checkbox checked={policies.terms} label="I accept the Terms of Service" onToggle={() => setPolicies((p) => ({ ...p, terms: !p.terms }))} testID="pol-terms" />
-              <Checkbox checked={policies.privacy} label="I accept the Privacy Policy" onToggle={() => setPolicies((p) => ({ ...p, privacy: !p.privacy }))} testID="pol-privacy" />
-              <Checkbox checked={policies.insurance} label="I understand the insurance terms" onToggle={() => setPolicies((p) => ({ ...p, insurance: !p.insurance }))} testID="pol-insurance" />
+              <Checkbox checked={policies.terms} label="I accept the Terms & Conditions" policy="terms" onToggle={() => setPolicies((p) => ({ ...p, terms: !p.terms }))} testID="pol-terms" />
+              <Checkbox checked={policies.privacy} label="I accept the Privacy Policy" policy="privacy" onToggle={() => setPolicies((p) => ({ ...p, privacy: !p.privacy }))} testID="pol-privacy" />
+              <Checkbox checked={policies.insurance} label="I understand the insurance & cancellation terms" policy="cancellation" onToggle={() => setPolicies((p) => ({ ...p, insurance: !p.insurance }))} testID="pol-insurance" />
               <Checkbox checked={policies.accuracy} label="My details are accurate" onToggle={() => setPolicies((p) => ({ ...p, accuracy: !p.accuracy }))} testID="pol-accuracy" />
             </Card>
 
@@ -215,7 +273,19 @@ export default function Book() {
 
 const styles = StyleSheet.create({
   pkgActive: { borderColor: colors.brand, borderWidth: 1.5 },
-  pkgName: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text, flex: 1 },
+  pkgName: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
+  pkgCond: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  pkgPrice: { fontFamily: fonts.heading, fontSize: 14, color: colors.brandDark, textAlign: "right" },
+  pkgUnit: { fontFamily: fonts.regular, fontSize: 11, color: colors.textSecondary },
+  exVat: { fontFamily: fonts.regular, fontSize: 12, color: colors.textMuted, marginTop: spacing.sm },
+  servIcon: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.surfaceSubtle, alignItems: "center", justifyContent: "center" },
+  servName: { fontFamily: fonts.heading, fontSize: 15, color: colors.text },
+  servShort: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  fromLabel: { fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted },
+  fromAmt: { fontFamily: fonts.display, fontSize: 18, color: colors.brandDark },
+  fromUnit: { fontFamily: fonts.regular, fontSize: 11, color: colors.textSecondary },
+  enqTitle: { fontFamily: fonts.heading, fontSize: 14, color: colors.text, flex: 1 },
+  enqNote: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginBottom: spacing.sm, lineHeight: 17 },
   switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.md },
   switchLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
   day: { width: 60, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: "center" },
@@ -227,7 +297,9 @@ const styles = StyleSheet.create({
   brkVal: { fontFamily: fonts.medium, fontSize: 13, color: colors.text },
   total: { fontFamily: fonts.display, fontSize: 17, color: colors.text },
   deposit: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brand, marginTop: spacing.sm },
-  check: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm },
+  check: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 },
+  checkMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm },
   checkBox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colors.borderStrong, alignItems: "center", justifyContent: "center" },
   checkLabel: { fontFamily: fonts.medium, fontSize: 13, color: colors.text, flex: 1 },
+  checkLink: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brand, paddingVertical: spacing.sm, paddingLeft: spacing.sm },
 });

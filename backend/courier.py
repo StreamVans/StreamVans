@@ -1121,7 +1121,12 @@ async def driver_routes(date: str = "", driver=Depends(driver_dep)):
     routes = []
     for r in docs:
         v = await _round_view(r)
-        v.pop("stops", None)
+        stops = v.pop("stops", None) or []
+        # Dashboard summary: how far along the route is + the next address to drive to.
+        v["stopsDone"] = sum(1 for s in stops if s["done"])
+        nxt = next((s for s in stops if not s["done"]), None)
+        v["nextStop"] = ({"seq": nxt["seq"], "address": nxt.get("address"), "postcode": nxt.get("postcode"),
+                          "recipient": nxt.get("recipient"), "parcels": len(nxt["parcels"])} if nxt else None)
         routes.append(v)
     return {"today": today_iso(), "routes": routes}
 

@@ -4,7 +4,7 @@ export const COMPANY = {
   shortName: "StreamVans",
   tagline: "The UK's Trusted Logistics & Transport Marketplace",
   description:
-    "Connect with verified drivers, movers, and transport providers for removals, logistics, vehicle transport, and van hire across the UK.",
+    "Verified drivers and movers for home & office removals, single-item deliveries and business deliveries & parcel rounds across the UK.",
   phoneDisplay: "01382 699 500",
   phoneDial: "+441382699500",
   whatsapp: "447555707685",

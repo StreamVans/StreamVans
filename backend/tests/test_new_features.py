@@ -122,7 +122,7 @@ class TestDriverDeleteAccount:
 
         # admin-verify
         v = requests.patch(f"{API}/admin/drivers/{driver_id}/status",
-                           json={"status": "verified", "note": "TEST"},
+                           json={"status": "verified", "override": True, "note": "TEST"},
                            headers=_hdr(staff_token), timeout=20)
         assert v.status_code == 200, v.text
 

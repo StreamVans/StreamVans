@@ -15,18 +15,20 @@ import Ionicons from "@react-native-vector-icons/ionicons";
 import { colors, fonts, fontSize, radius, shadow, spacing } from "@/src/theme/theme";
 
 /* ---------------------------------------------------------------- Logo */
-export function Logo({ size = 22, light = false, withLtd = true }: { size?: number; light?: boolean; withLtd?: boolean }) {
-  const stream = light ? "#FFFFFF" : colors.brandDark;
-  const vans = light ? "#9CC4F2" : colors.brand;
+export function Logo({ size = 22, light = false, withLtd = false, textOnly = false }: { size?: number; light?: boolean; withLtd?: boolean; textOnly?: boolean }) {
+  const stream = light ? "#FFFFFF" : colors.brand;
+  const vans = light ? "#9CC4F2" : colors.brandDark;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <Image
-        source={require("@/assets/images/logo.png")}
-        style={{ width: size * 1.6, height: size * 1.6, borderRadius: size * 0.4, marginRight: 8 }}
-      />
+    <View style={{ flexDirection: "row", alignItems: "center" }} accessibilityRole="header" accessibilityLabel="StreamVans">
+      {!textOnly && (
+        <Image
+          source={require("@/assets/images/logo.png")}
+          style={{ width: size * 1.6, height: size * 1.6, borderRadius: size * 0.4, marginRight: 8 }}
+        />
+      )}
       <View style={{ flexDirection: "row", alignItems: "baseline" }}>
-        <Text style={{ fontFamily: fonts.display, fontSize: size, color: stream, letterSpacing: -0.5 }}>Stream</Text>
-        <Text style={{ fontFamily: fonts.display, fontSize: size, color: vans, letterSpacing: -0.5 }}>Vans</Text>
+        <Text style={{ fontFamily: fonts.display, fontSize: size, color: stream, letterSpacing: -0.5 }} maxFontSizeMultiplier={1.2}>Stream</Text>
+        <Text style={{ fontFamily: fonts.display, fontSize: size, color: vans, letterSpacing: -0.5 }} maxFontSizeMultiplier={1.2}>Vans</Text>
         {withLtd && (
           <Text style={{ fontFamily: fonts.medium, fontSize: size * 0.5, color: light ? "#9CC4F2" : colors.textMuted, marginLeft: 4 }}>
             Ltd
@@ -51,6 +53,7 @@ export function Button({
   small,
   style,
   testID,
+  accessibilityLabel,
 }: {
   title: string;
   onPress?: () => void;
@@ -63,6 +66,7 @@ export function Button({
   small?: boolean;
   style?: ViewStyle;
   testID?: string;
+  accessibilityLabel?: string;
 }) {
   const v = BTN[variant];
   const isDisabled = disabled || loading;
@@ -71,10 +75,13 @@ export function Button({
       testID={testID}
       onPress={onPress}
       disabled={isDisabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || title || undefined}
+      accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
       style={({ pressed }) => [
         styles.btn,
         { backgroundColor: v.bg, borderColor: v.border },
-        small && { paddingVertical: spacing.sm + 2, paddingHorizontal: spacing.md },
+        small && { paddingVertical: spacing.sm, paddingHorizontal: spacing.md, minHeight: 40 },
         full && { alignSelf: "stretch" },
         pressed && !isDisabled && { opacity: 0.85, transform: [{ scale: 0.99 }] },
         isDisabled && { opacity: 0.5 },
@@ -86,7 +93,7 @@ export function Button({
       ) : (
         <View style={styles.btnInner}>
           {icon && <Ionicons name={icon as any} size={small ? 16 : 18} color={v.fg} />}
-          <Text style={[styles.btnText, { color: v.fg, fontSize: small ? 14 : 15 }]}>{title}</Text>
+          {title ? <Text style={[styles.btnText, { color: v.fg, fontSize: small ? 14 : 15 }]} maxFontSizeMultiplier={1.3}>{title}</Text> : null}
           {iconRight && <Ionicons name={iconRight as any} size={small ? 16 : 18} color={v.fg} />}
         </View>
       )}
@@ -133,7 +140,7 @@ export function Badge({ label, color = colors.brand, bg = colors.brandTint, icon
   return (
     <View style={[styles.badge, { backgroundColor: bg }]}>
       {icon && <Ionicons name={icon as any} size={12} color={color} />}
-      <Text style={[styles.badgeText, { color }]}>{label}</Text>
+      <Text style={[styles.badgeText, { color }]} maxFontSizeMultiplier={1.2}>{label}</Text>
     </View>
   );
 }
@@ -257,10 +264,10 @@ export function Stars({ rating = 0, size = 14 }: { rating?: number; size?: numbe
 /* ---------------------------------------------------------------- ListRow */
 export function ListRow({ icon, iconColor = colors.brand, iconBg = colors.brandTint, title, subtitle, right, onPress, testID }: { icon?: string; iconColor?: string; iconBg?: string; title: string; subtitle?: string; right?: React.ReactNode; onPress?: () => void; testID?: string }) {
   return (
-    <Pressable testID={testID} onPress={onPress} style={({ pressed }) => [styles.listRow, pressed && onPress && { backgroundColor: colors.surfaceSubtle }]}>
+    <Pressable testID={testID} onPress={onPress} accessibilityRole={onPress ? "button" : undefined} accessibilityLabel={onPress ? title : undefined} style={({ pressed }) => [styles.listRow, pressed && onPress && { backgroundColor: colors.surfaceSubtle }]}>
       {icon && <IconCircle name={icon} color={iconColor} bg={iconBg} size={40} />}
       <View style={{ flex: 1 }}>
-        <Text style={styles.listTitle} numberOfLines={1}>{title}</Text>
+        <Text style={styles.listTitle} numberOfLines={2}>{title}</Text>
         {subtitle ? <Text style={styles.listSub} numberOfLines={2}>{subtitle}</Text> : null}
       </View>
       {right !== undefined ? right : onPress ? <Ionicons name="chevron-forward" size={18} color={colors.textMuted} /> : null}
@@ -272,12 +279,12 @@ export function ListRow({ icon, iconColor = colors.brand, iconBg = colors.brandT
 export function KPICard({ label, value, icon, color = colors.brand, bg = colors.brandTint, hint }: { label: string; value: string | number; icon: string; color?: string; bg?: string; hint?: string }) {
   return (
     <View style={[styles.kpi, shadow.soft]}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <IconCircle name={icon} color={color} bg={bg} size={38} />
+      <IconCircle name={icon} color={color} bg={bg} size={36} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.kpiLabel} numberOfLines={2} maxFontSizeMultiplier={1.3}>{label}</Text>
+        <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>{value}</Text>
+        {hint ? <Text style={styles.kpiHint} numberOfLines={2}>{hint}</Text> : null}
       </View>
-      <Text style={styles.kpiValue}>{value}</Text>
-      <Text style={styles.kpiLabel}>{label}</Text>
-      {hint ? <Text style={styles.kpiHint}>{hint}</Text> : null}
     </View>
   );
 }
@@ -326,8 +333,9 @@ export function Stepper({ value, onChange, min = 0, max = 99, testID }: { value:
 
 const styles = StyleSheet.create({
   btn: {
-    paddingVertical: spacing.md + 2,
+    paddingVertical: spacing.md,
     paddingHorizontal: spacing.lg,
+    minHeight: 48,
     borderRadius: radius.md,
     borderWidth: 1.5,
     alignItems: "center",
@@ -336,7 +344,7 @@ const styles = StyleSheet.create({
   btnInner: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   btnText: { fontFamily: fonts.semibold },
 
-  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md + 2 },
   cardFlat: { borderWidth: 1, borderColor: colors.border },
 
   badge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: spacing.sm + 2, paddingVertical: 5, borderRadius: radius.pill, alignSelf: "flex-start" },
@@ -360,17 +368,17 @@ const styles = StyleSheet.create({
   segmentText: { fontSize: 13 },
 
   sectionTitle: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: spacing.md },
-  sectionTitleText: { fontFamily: fonts.heading, fontSize: fontSize.lg, color: colors.text },
+  sectionTitleText: { fontFamily: fonts.heading, fontSize: fontSize.lg, color: colors.brandDark, flexShrink: 1 },
   sectionAction: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brand },
 
-  listRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md },
-  listTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.text },
+  listRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, minHeight: 48 },
+  listTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.text, flexShrink: 1 },
   listSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginTop: 2 },
 
-  kpi: { flex: 1, backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.lg, gap: 6 },
-  kpiValue: { fontFamily: fonts.display, fontSize: 26, color: colors.text, marginTop: spacing.sm },
-  kpiLabel: { fontFamily: fonts.medium, fontSize: 13, color: colors.textSecondary },
-  kpiHint: { fontFamily: fonts.medium, fontSize: 11, color: colors.textMuted },
+  kpi: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md + 2, minHeight: 72 },
+  kpiValue: { fontFamily: fonts.display, fontSize: 22, color: colors.text, marginTop: 2 },
+  kpiLabel: { fontFamily: fonts.medium, fontSize: 12, color: colors.textSecondary },
+  kpiHint: { fontFamily: fonts.medium, fontSize: 11, color: colors.textMuted, marginTop: 2 },
 
   empty: { alignItems: "center", justifyContent: "center", paddingVertical: spacing.xxxl, paddingHorizontal: spacing.xl },
   emptyIcon: { width: 72, height: 72, borderRadius: 24, backgroundColor: colors.brandTint, alignItems: "center", justifyContent: "center", marginBottom: spacing.lg },

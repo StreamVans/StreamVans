@@ -3,183 +3,225 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "r
 import { router } from "expo-router";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { usePolling } from "@/src/hooks/use-polling";
-import { ScreenHeader } from "@/src/components/Header";
-import { Badge, Button, Card, KPICard, ListRow, Loader, SectionTitle } from "@/src/components/ui";
+import { BrandHeader } from "@/src/components/BrandHeader";
+import { Badge, Button, Card, KPICard, Loader } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
 import { NotificationBell } from "@/src/components/NotificationBell";
 import { RoundStageBadge } from "@/src/components/courier/ParcelBits";
 import { useAuth } from "@/src/context/AuthContext";
-import { driverCheckIn, driverCheckOut, driverMyJobs, driverShift, myBids } from "@/src/api/client";
+import { driverCheckIn, driverCheckOut, driverMyJobs, driverShift } from "@/src/api/client";
 import { driverRoutes } from "@/src/api/courier";
-import { fmtDate, fmtTime, todayIso } from "@/src/utils/courier";
+import { readQueue, syncQueuedScans } from "@/src/utils/offlineScans";
+import { fmtTime, todayIso } from "@/src/utils/courier";
 import { gbp, jobStatusMeta } from "@/src/utils/format";
 import { colors, fonts, radius, spacing } from "@/src/theme/theme";
 
 const ACTIVE = ["accepted", "paid", "en_route", "loading", "delivered"];
+const OPEN_ROUTE = ["awaiting_driver", "driver_accepted", "dispatched"];
+const isNetworkError = (e: any) => !e?.status;
+const longDate = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
-/** Driver → Dashboard: today at a glance (routes + jobs), earnings status and quick actions. */
+/** Driver → Today: the active route and next stop come first, then earnings status and the way to more work.
+ *  Loads are cached in state so a dropped connection keeps the last good view with an offline banner. */
 export default function DriverDashboard() {
   const { profile, refreshDriver } = useAuth();
   const toast = useToast();
   const [jobs, setJobs] = useState<any[] | null>(null);
   const [shift, setShift] = useState<any | null>(null);
   const [shiftBusy, setShiftBusy] = useState(false);
-  const [bids, setBids] = useState<any[]>([]);
   const [routes, setRoutes] = useState<{ today: string; routes: any[] } | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [queued, setQueued] = useState(0);
+  const [syncing, setSyncing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
-    driverMyJobs().then(setJobs).catch(() => setJobs([]));
-    myBids().then(setBids).catch(() => {});
-    driverRoutes().then(setRoutes).catch(() => setRoutes({ today: todayIso(), routes: [] }));
-    driverShift().then(setShift).catch(() => {});
+    let failures = 0;
+    const onErr = (e: any) => { if (isNetworkError(e)) failures += 1; };
+    Promise.all([
+      driverMyJobs().then(setJobs).catch((e) => { onErr(e); setJobs((j) => j ?? []); }),
+      driverRoutes().then(setRoutes).catch((e) => { onErr(e); setRoutes((r) => r ?? { today: todayIso(), routes: [] }); }),
+      driverShift().then(setShift).catch(onErr),
+    ]).then(() => setOffline(failures > 0));
+    readQueue().then((q) => setQueued(q.length)).catch(() => {});
   }, []);
+  usePolling(load, 15000);
 
   const toggleShift = async () => {
     setShiftBusy(true);
     try {
       const r = shift?.onShift ? await driverCheckOut() : await driverCheckIn();
       setShift({ ...shift, shift: r.shift, onShift: r.onShift });
-      toast.show(r.onShift ? "Checked in — have a great shift!" : `Checked out · ${r.shift?.minutes ?? 0} min worked`, "success");
+      toast.show(r.onShift ? "Shift started — have a good one!" : `Shift ended · ${r.shift?.minutes ?? 0} min worked`, "success");
       refreshDriver();
     } catch (e: any) { toast.show(e.message || "Could not update shift", "error"); }
     finally { setShiftBusy(false); }
   };
-  usePolling(load, 15000);
+
+  const syncNow = async () => {
+    setSyncing(true);
+    try {
+      const r = await syncQueuedScans();
+      setQueued(r.remaining);
+      toast.show(r.synced ? `${r.synced} scan${r.synced === 1 ? "" : "s"} synced` : "Still offline — will retry", r.synced ? "success" : "error");
+      if (r.synced) load();
+    } finally { setSyncing(false); }
+  };
 
   const verified = profile?.status === "verified";
-  if (jobs === null || routes === null) return <View style={{ flex: 1, backgroundColor: colors.bg }}><ScreenHeader title="Dashboard" variant="driver" /><Loader /></View>;
+  if (jobs === null || routes === null) return <View style={{ flex: 1, backgroundColor: colors.bg }}><BrandHeader greeting={`Hi ${(profile?.name || "Driver").split(" ")[0]}`} /><Loader /></View>;
 
   const today = routes.today || todayIso();
-  const todayRoutes = routes.routes.filter((r) => r.deliveryDate === today && r.dispatchStage !== "completed");
+  const todayRoutes = routes.routes.filter((r) => r.deliveryDate === today && OPEN_ROUTE.includes(r.dispatchStage));
+  const route = todayRoutes.find((r) => r.dispatchStage === "dispatched") || todayRoutes[0] || null;
   const activeJobs = jobs.filter((j) => ACTIVE.includes(j.status));
   const todayJobs = activeJobs.filter((j) => j.date === today);
-  const openBids = bids.filter((b) => b.status === "pending" && b.jobStatus === "open");
-  const pendingPay = jobs.filter((j) => j.status === "completed" && j.payoutStatus !== "paid").reduce((s, j) => s + (j.driverEarnings || 0), 0);
-  const paidThisMonth = jobs.filter((j) => j.status === "completed" && j.payoutStatus === "paid" && String(j.date || "").slice(0, 7) === today.slice(0, 7)).reduce((s, j) => s + (j.driverEarnings || 0), 0);
-  const parcelsToday = todayRoutes.reduce((s, r) => s + (r.parcelCount || 0), 0);
+  const job = !route ? (todayJobs.find((j) => ["en_route", "loading"].includes(j.status)) || todayJobs[0] || null) : null;
+  const awaitingPayout = jobs.filter((j) => j.status === "completed" && ["awaiting_approval", "due", "held"].includes(j.payoutStatus)).reduce((s, j) => s + (j.driverEarnings || 0), 0);
+  const stopsDone = route?.stopsDone ?? 0;
+  const stopPct = route?.stopCount ? Math.round((100 * stopsDone) / route.stopCount) : 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScreenHeader title={`Hi ${(profile?.name || "Driver").split(" ")[0]}`} subtitle={fmtDate(today)} variant="driver" right={<NotificationBell href="/(driver)/notifications" light />} />
+      <BrandHeader greeting={`Hi ${(profile?.name || "Driver").split(" ")[0]}`} sub={longDate(today)} right={<NotificationBell href="/(driver)/notifications" />} testID="driver-home-header" />
       <ScrollView
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxxl }}
+        contentContainerStyle={{ padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xxxl, gap: spacing.md }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); setTimeout(() => setRefreshing(false), 600); }} />}
       >
+        {offline ? (
+          <View style={styles.offline} testID="dash-offline">
+            <Ionicons name="cloud-offline-outline" size={18} color={colors.warning} />
+            <Text style={styles.offlineText}>You&rsquo;re offline — showing your last synced work. Scans and updates will sync when you&rsquo;re back.</Text>
+          </View>
+        ) : null}
+        {queued > 0 ? (
+          <Pressable onPress={syncNow} style={styles.syncRow} accessibilityRole="button" testID="dash-sync">
+            <Ionicons name="sync" size={18} color={colors.brand} />
+            <Text style={styles.syncText}>{queued} offline scan{queued === 1 ? "" : "s"} waiting to sync</Text>
+            <Text style={styles.syncAction}>{syncing ? "Syncing…" : "Sync now"}</Text>
+          </Pressable>
+        ) : null}
+
         {!verified ? (
-          <Pressable onPress={() => router.push("/(driver)/account")} style={styles.banner} testID="dash-verify-banner">
-            <Ionicons name="shield-half" size={20} color={colors.accent} />
+          <Pressable onPress={() => router.push("/(driver)/documents")} style={styles.banner} accessibilityRole="button" testID="dash-verify-banner">
+            <Ionicons name="shield-half" size={22} color={colors.accent} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.bannerTitle}>Verification {profile?.status === "pending" ? "in progress" : "needed"}</Text>
-              <Text style={styles.bannerSub}>Routes and job bids unlock once your documents are approved.</Text>
+              <Text style={styles.bannerTitle}>{profile?.status === "rejected" ? "Application not approved" : profile?.status === "suspended" ? "Account suspended" : "Verification in progress"}</Text>
+              <Text style={styles.bannerSub}>{profile?.verification?.allApproved ? "All documents approved — final check by the StreamVans team." : `${profile?.verification?.approved ?? 0} of ${profile?.verification?.requiredTotal ?? 7} documents approved · tap to upload`}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.accent} />
           </Pressable>
         ) : (
-          <Card style={{ marginBottom: spacing.md }} testID="dash-shift">
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.shiftTitle}>{shift?.onShift ? "On shift" : shift?.shift?.checkedOutAt ? "Shift finished" : "Not checked in"}</Text>
-                <Text style={styles.shiftSub}>
-                  {shift?.onShift ? `Since ${fmtTime(shift.shift.checkedInAt)} · dispatch can see you're working` : shift?.shift?.checkedOutAt ? `${fmtTime(shift.shift.checkedInAt)}–${fmtTime(shift.shift.checkedOutAt)} · ${shift.shift.minutes ?? 0} min` : "Check in when you start so routes can be assigned to you"}
-                </Text>
-              </View>
-              <Badge label={`${profile?.badge || "Verified"}`} icon="shield-checkmark" />
-            </View>
-            <Button small title={shift?.onShift ? "Check out" : "Check in"} icon={shift?.onShift ? "log-out" : "log-in"} variant={shift?.onShift ? "outline" : "success"} onPress={toggleShift} loading={shiftBusy} style={{ marginTop: spacing.sm }} testID="dash-shift-toggle" />
-          </Card>
+          <View style={[styles.shift, shift?.onShift ? styles.shiftOn : null]} testID="dash-shift">
+            <View style={[styles.dot, { backgroundColor: shift?.onShift ? colors.success : colors.textMuted }]} />
+            <Text style={styles.shiftTitle}>{shift?.onShift ? "On shift" : shift?.shift?.checkedOutAt ? "Shift finished" : "Off shift"}</Text>
+            <View style={styles.vdiv} />
+            <Text style={styles.shiftSub} numberOfLines={1}>{shift?.onShift ? `Since ${fmtTime(shift.shift.checkedInAt)}` : shift?.shift?.checkedOutAt ? `${shift.shift.minutes ?? 0} min today` : "Start when you're ready"}</Text>
+            <Button small full={false} title={shift?.onShift ? "End shift" : "Start shift"} variant={shift?.onShift ? "outline" : "primary"} onPress={toggleShift} loading={shiftBusy} testID="dash-shift-toggle" />
+          </View>
         )}
 
-        <View style={styles.grid}>
-          <View style={styles.cell}><KPICard label="Parcels today" value={parcelsToday} icon="cube" color={colors.accent} bg={colors.accentTint} hint={`${todayRoutes.length} route${todayRoutes.length === 1 ? "" : "s"}`} /></View>
-          <View style={styles.cell}><KPICard label="Active jobs" value={activeJobs.length} icon="briefcase" color={colors.brand} bg={colors.brandTint} hint={`${todayJobs.length} today`} /></View>
-        </View>
-        <View style={styles.grid}>
-          <View style={styles.cell}><KPICard label="Open bids" value={openBids.length} icon="pricetags" color={colors.brandBright} bg={colors.brandTint} /></View>
-          <View style={styles.cell}><KPICard label="Awaiting payout" value={gbp(pendingPay)} icon="hourglass" color={colors.warning} bg={colors.warningTint} hint={`${gbp(paidThisMonth)} paid this month`} /></View>
-        </View>
-
-        <SectionTitle title="Today's deliveries" action={todayRoutes.length ? "All routes" : undefined} onAction={() => router.push("/(driver)/routes")} />
-        {todayRoutes.length === 0 && todayJobs.length === 0 ? (
-          <Card style={{ marginBottom: spacing.md }}>
-            <Text style={styles.muted}>Nothing scheduled for today. Check Available Jobs or wait for a route from the depot.</Text>
+        {route ? (
+          <Card testID="dash-route">
+            <Text style={styles.cardLabel}>Today&rsquo;s route</Text>
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.routeTitle} numberOfLines={1}>{route.zoneName || route.areaCode || `Route ${route.partnerRouteId || ""}`}</Text>
+                <Text style={styles.routeMeta}>{route.parcelCount} parcels · {route.stopCount} stops</Text>
+              </View>
+              <RoundStageBadge stage={route.dispatchStage} />
+            </View>
+            <Text style={styles.progText}>{stopsDone} of {route.stopCount} stops completed</Text>
+            <View style={styles.track}><View style={[styles.fill, { width: `${stopPct}%` }]} /></View>
+            {route.nextStop ? (
+              <Pressable onPress={() => router.push(`/(driver)/route/${route.id}` as any)} style={styles.nextStop} accessibilityRole="button" testID="dash-next-stop">
+                <Ionicons name="location" size={22} color={colors.accent} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.nextLabel}>Next stop</Text>
+                  <Text style={styles.nextAddr} numberOfLines={1}>{[route.nextStop.address, route.nextStop.postcode].filter(Boolean).join(", ") || "Address on route"}</Text>
+                  <Text style={styles.nextMeta}>{route.nextStop.parcels} parcel{route.nextStop.parcels === 1 ? "" : "s"}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+            <Button title={route.dispatchStage === "dispatched" ? "Continue route" : "Open route"} onPress={() => router.push(`/(driver)/route/${route.id}` as any)} style={{ marginTop: spacing.md }} testID="dash-route-cta" />
+          </Card>
+        ) : job ? (
+          <Card testID="dash-job">
+            <Text style={styles.cardLabel}>Today&rsquo;s job</Text>
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.routeTitle} numberOfLines={1}>{job.jobType}</Text>
+                <Text style={styles.routeMeta}>{job.pickupArea || "Pickup"} → {job.deliveryArea || "Drop-off"}{job.timeSlot ? ` · ${job.timeSlot}` : ""}</Text>
+              </View>
+              <Badge label={jobStatusMeta(job.status).label} color={jobStatusMeta(job.status).color} bg={jobStatusMeta(job.status).bg} />
+            </View>
+            <Text style={[styles.nextMeta, { marginTop: spacing.sm }]}>You earn {gbp(job.driverEarnings || job.acceptedAmount)}</Text>
+            <Button title={job.status === "accepted" || job.status === "paid" ? "Start job" : "Continue job"} onPress={() => router.push(`/(driver)/job/${job.id}` as any)} style={{ marginTop: spacing.md }} testID="dash-job-cta" />
           </Card>
         ) : (
-          <Card style={{ marginBottom: spacing.md }}>
-            {todayRoutes.map((r) => (
-              <ListRow
-                key={r.id}
-                icon="map"
-                iconColor={colors.accent}
-                iconBg={colors.accentTint}
-                title={`Route ${r.partnerRouteId || r.id}`}
-                subtitle={`${r.parcelCount} parcels · ${r.stopCount} stops · ${r.areaCode}${r.zoneName ? ` · ${r.zoneName}` : ""}`}
-                right={<RoundStageBadge stage={r.dispatchStage} />}
-                onPress={() => router.push(`/(driver)/route/${r.id}` as any)}
-                testID={`dash-route-${r.id}`}
-              />
-            ))}
-            {todayJobs.map((j) => (
-              <ListRow
-                key={j.id}
-                icon="briefcase"
-                title={j.jobType}
-                subtitle={`${j.pickupArea || ""} → ${j.deliveryArea || ""} · ${j.timeSlot || ""}`}
-                right={<Badge label={jobStatusMeta(j.status).label} color={jobStatusMeta(j.status).color} bg={jobStatusMeta(j.status).bg} />}
-                onPress={() => router.push(`/(driver)/job/${j.id}` as any)}
-                testID={`dash-job-${j.id}`}
-              />
-            ))}
+          <Card testID="dash-empty">
+            <Text style={styles.cardLabel}>Today</Text>
+            <Text style={styles.emptyTitle}>Nothing scheduled yet</Text>
+            <Text style={styles.routeMeta}>{verified ? "Routes from the depot and jobs you win will appear here." : "Finish verification to receive routes and bid on jobs."}</Text>
           </Card>
         )}
 
-        <SectionTitle title="Quick actions" />
-        <View style={styles.actions}>
-          {[
-            { key: "jobs", label: "Available jobs", icon: "briefcase", to: "/(driver)/jobs" },
-            { key: "my-jobs", label: "My jobs", icon: "cube", to: "/(driver)/my-jobs", count: activeJobs.length },
-            { key: "bids", label: "My bids", icon: "pricetags", to: "/(driver)/bids", count: openBids.length },
-            { key: "scan", label: "Scan parcel", icon: "barcode", to: "/(driver)/scan" },
-            { key: "routes", label: "My routes", icon: "map", to: "/(driver)/routes", count: todayRoutes.length },
-            { key: "earnings", label: "Earnings", icon: "wallet", to: "/(driver)/earnings" },
-          ].map((a) => (
-            <Pressable key={a.key} onPress={() => router.push(a.to as any)} style={styles.action} testID={`dash-action-${a.key}`}>
-              <View style={styles.actionIcon}><Ionicons name={a.icon as any} size={20} color={colors.accent} /></View>
-              <Text style={styles.actionLabel}>{a.label}</Text>
-              {a.count ? <View style={styles.count}><Text style={styles.countText}>{a.count}</Text></View> : null}
-            </Pressable>
-          ))}
+        <View style={styles.grid}>
+          <Pressable style={styles.cell} onPress={() => router.push("/(driver)/my-jobs")} accessibilityRole="button" testID="dash-kpi-jobs"><KPICard label="Active jobs" value={activeJobs.length} icon="cube-outline" color={colors.brandDark} bg={colors.surfaceSubtle} /></Pressable>
+          <Pressable style={styles.cell} onPress={() => router.push("/(driver)/earnings")} accessibilityRole="button" testID="dash-kpi-payout"><KPICard label="Awaiting payout" value={gbp(awaitingPayout)} icon="cash-outline" color={colors.brandDark} bg={colors.surfaceSubtle} /></Pressable>
         </View>
 
-        {activeJobs.filter((j) => j.date !== today).length > 0 ? (
-          <>
-            <SectionTitle title="Upcoming jobs" action="My jobs" onAction={() => router.push("/(driver)/my-jobs")} />
-            <Card>
-              {activeJobs.filter((j) => j.date !== today).slice(0, 4).map((j) => (
-                <ListRow key={j.id} icon="calendar" title={j.jobType} subtitle={`${fmtDate(j.date)} · ${j.pickupArea || ""} → ${j.deliveryArea || ""}`} right={<Text style={styles.amt}>{gbp(j.driverEarnings || j.acceptedAmount)}</Text>} onPress={() => router.push(`/(driver)/job/${j.id}` as any)} />
-              ))}
-            </Card>
-          </>
-        ) : null}
+        <Pressable onPress={() => router.push("/(driver)/jobs")} style={({ pressed }) => [styles.linkCard, pressed && { opacity: 0.9 }]} accessibilityRole="button" testID="dash-available-jobs">
+          <View style={styles.linkIcon}><Ionicons name="bus-outline" size={22} color={colors.brand} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.linkTitle}>Available delivery jobs</Text>
+            <Text style={styles.linkSub}>View suitable work</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+        </Pressable>
+
+        <Pressable onPress={() => router.push("/(driver)/routes")} style={styles.viewAll} hitSlop={8} accessibilityRole="link" testID="dash-all-routes">
+          <Text style={styles.viewAllText}>View all routes</Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.brand} />
+        </Pressable>
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  banner: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.accentTint, borderRadius: radius.lg, padding: spacing.md, marginBottom: spacing.md },
+  offline: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.warningTint, borderRadius: radius.md, padding: spacing.md },
+  offlineText: { flex: 1, fontFamily: fonts.medium, fontSize: 12, color: colors.text, lineHeight: 17 },
+  syncRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.brandTint, borderRadius: radius.md, padding: spacing.md, minHeight: 44 },
+  syncText: { flex: 1, fontFamily: fonts.medium, fontSize: 13, color: colors.text },
+  syncAction: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brand },
+  banner: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.accentTint, borderRadius: radius.md, padding: spacing.md, minHeight: 64 },
   bannerTitle: { fontFamily: fonts.heading, fontSize: 14, color: colors.text },
   bannerSub: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  shift: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, minHeight: 60 },
+  shiftOn: { backgroundColor: colors.successTint, borderColor: colors.successTint },
+  dot: { width: 12, height: 12, borderRadius: 6 },
   shiftTitle: { fontFamily: fonts.heading, fontSize: 15, color: colors.text },
-  shiftSub: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: 2, lineHeight: 16 },
-  grid: { flexDirection: "row", gap: spacing.md, marginBottom: spacing.md },
+  vdiv: { width: 1, height: 20, backgroundColor: colors.borderStrong },
+  shiftSub: { flex: 1, fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary },
+  cardLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginBottom: 4 },
+  routeTitle: { fontFamily: fonts.display, fontSize: 22, color: colors.brandDark, letterSpacing: -0.3 },
+  routeMeta: { fontFamily: fonts.regular, fontSize: 14, color: colors.textSecondary, marginTop: 2 },
+  progText: { fontFamily: fonts.medium, fontSize: 13, color: colors.textSecondary, marginTop: spacing.md, marginBottom: 6 },
+  track: { height: 8, borderRadius: 4, backgroundColor: colors.surfaceSubtle, overflow: "hidden" },
+  fill: { height: 8, backgroundColor: colors.brand },
+  nextStop: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.divider, minHeight: 56 },
+  nextLabel: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary },
+  nextAddr: { fontFamily: fonts.heading, fontSize: 16, color: colors.text, marginTop: 1 },
+  nextMeta: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginTop: 1 },
+  emptyTitle: { fontFamily: fonts.heading, fontSize: 17, color: colors.text },
+  grid: { flexDirection: "row", gap: spacing.md },
   cell: { flex: 1 },
-  muted: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginBottom: spacing.md },
-  action: { width: "31%", flexGrow: 1, backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, alignItems: "center", gap: 6, borderWidth: 1, borderColor: colors.border, minHeight: 84 },
-  actionIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.accentTint, alignItems: "center", justifyContent: "center" },
-  actionLabel: { fontFamily: fonts.medium, fontSize: 12, color: colors.text, textAlign: "center" },
-  count: { position: "absolute", top: 8, right: 8, backgroundColor: colors.accent, borderRadius: 9, minWidth: 18, height: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
-  countText: { fontFamily: fonts.semibold, fontSize: 10, color: "#FFFFFF" },
-  amt: { fontFamily: fonts.heading, fontSize: 14, color: colors.success },
+  linkCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md, minHeight: 64 },
+  linkIcon: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.brandTint, alignItems: "center", justifyContent: "center" },
+  linkTitle: { fontFamily: fonts.heading, fontSize: 15, color: colors.text },
+  linkSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginTop: 1 },
+  viewAll: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, minHeight: 44 },
+  viewAllText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.brand },
 });

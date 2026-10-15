@@ -39,13 +39,26 @@ export const statusMeta = (s?: string): StatusMeta =>
 
 export const DOC_STATUS: Record<string, StatusMeta> = {
   approved: { label: "Approved", color: colors.success, bg: colors.successTint, icon: "checkmark-circle" },
+  submitted: { label: "Submitted", color: colors.brand, bg: colors.brandTint, icon: "cloud-done" },
+  under_review: { label: "Under review", color: colors.warning, bg: colors.warningTint, icon: "time" },
   pending: { label: "Pending", color: colors.warning, bg: colors.warningTint, icon: "time" },
   rejected: { label: "Rejected", color: colors.error, bg: colors.errorTint, icon: "close-circle" },
   expired: { label: "Expired", color: colors.error, bg: colors.errorTint, icon: "alert-circle" },
-  missing: { label: "Not uploaded", color: colors.textMuted, bg: colors.surfaceSubtle, icon: "cloud-upload-outline" },
+  missing: { label: "Missing", color: colors.textMuted, bg: colors.surfaceSubtle, icon: "cloud-upload-outline" },
 };
 
 export const docStatusMeta = (s?: string | null): StatusMeta => DOC_STATUS[s || "missing"] || DOC_STATUS.missing;
+
+/** Driver payout ledger states (see server PAYOUT_STATES). */
+export const PAYOUT_STATUS: Record<string, StatusMeta> = {
+  held: { label: "Held", color: colors.textSecondary, bg: colors.surfaceSubtle, icon: "lock-closed" },
+  awaiting_approval: { label: "Awaiting approval", color: colors.warning, bg: colors.warningTint, icon: "hourglass" },
+  due: { label: "Due", color: colors.accent, bg: colors.accentTint, icon: "cash" },
+  paid: { label: "Completed", color: colors.success, bg: colors.successTint, icon: "checkmark-circle" },
+  cancelled: { label: "Cancelled", color: colors.error, bg: colors.errorTint, icon: "close-circle" },
+};
+export const payoutStatusMeta = (s?: string | null): StatusMeta =>
+  (s && PAYOUT_STATUS[s]) || { label: s ? titleCase(s) : "—", color: colors.textSecondary, bg: colors.surfaceSubtle, icon: "ellipse-outline" };
 
 export function formatDate(iso?: string) {
   if (!iso) return "";

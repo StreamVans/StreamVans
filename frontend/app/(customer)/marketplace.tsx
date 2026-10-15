@@ -68,7 +68,7 @@ export default function Marketplace() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScreenHeader title="Marketplace" subtitle="Post a job · drivers bid · you choose" />
+      <ScreenHeader title="Compare driver quotes" subtitle="Post your job · verified drivers send offers · you choose" back />
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxxl }}
         keyboardShouldPersistTaps="handled"

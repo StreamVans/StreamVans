@@ -8,7 +8,7 @@ const SESSION_KEY = "sv_session_v2";
 // redirect page just needs to be a real page (the live website).
 export const SITE_ORIGIN = "https://www.streamvans.com";
 
-export type Role = "customer" | "driver" | "staff";
+export type Role = "customer" | "driver" | "staff" | "depot";
 export type Session = { role: Role; token: string; profile: any };
 
 export async function saveSession(s: Session) {
@@ -63,7 +63,7 @@ export async function api(path: string, opts: Opts = {}) {
 }
 
 export const roleHome = (role?: Role): any =>
-  role === "driver" ? "/(driver)" : role === "staff" ? "/(admin)" : "/(customer)";
+  role === "driver" ? "/(driver)" : role === "staff" ? "/(admin)" : role === "depot" ? "/(depot)" : "/(customer)";
 
 export const fileUrl = (fileId: string, token: string) =>
   `${BASE}/api/files/${fileId}?token=${encodeURIComponent(token)}`;
@@ -80,6 +80,8 @@ export const requestQuote = (payload: any) => api("/quote-request", { method: "P
 /* -------------------------------- auth -------------------------------- */
 export const staffLoginApi = (email: string, password: string) =>
   api("/auth/staff/login", { method: "POST", auth: false, body: { email, password } });
+export const depotLoginApi = (email: string, password: string) =>
+  api("/depot/login", { method: "POST", auth: false, body: { email, password } });
 export const driverLoginApi = (email: string, password: string) =>
   api("/drivers/login", { method: "POST", auth: false, body: { email, password } });
 export const driverRegisterApi = (payload: any) =>
@@ -132,22 +134,29 @@ export const driverUpdateJobStatus = (jobId: string, status: string) =>
   api(`/jobs/${jobId}/driver-status`, { method: "PATCH", body: { status } });
 export const driverDispute = (jobId: string, reason: string) =>
   api(`/jobs/${jobId}/driver-dispute`, { method: "POST", body: { reason } });
-export const uploadDriverDocBase64 = (docType: string, dataUrl: string, filename = "doc.jpg") =>
-  api("/uploads/driver-doc-base64", { method: "POST", body: { docType, dataUrl, filename } });
+export const uploadDriverDocBase64 = (docType: string, dataUrl: string, filename = "doc.jpg", expiresAt = "") =>
+  api("/uploads/driver-doc-base64", { method: "POST", body: { docType, dataUrl, filename, expiresAt } });
 export const connectStatus = () => api("/drivers/connect/status");
 export const connectOnboard = () => api("/drivers/connect/onboard", { method: "POST", body: { origin_url: SITE_ORIGIN } });
 export const connectLoginLink = () => api("/drivers/connect/login-link", { method: "POST" });
 
 /* -------------------------------- admin ------------------------------- */
-export const adminReporting = () => api("/admin/reporting");
+export const adminReporting = (period: "week" | "month" | "all" = "all") => api("/admin/reporting", { query: { period } });
 export const adminListDrivers = () => api("/admin/drivers");
 export const adminDriverDetail = (id: string) => api(`/admin/drivers/${id}`);
-export const adminSetDriverStatus = (id: string, status: string, note = "") =>
-  api(`/admin/drivers/${id}/status`, { method: "PATCH", body: { status, note } });
+export const adminSetDriverStatus = (id: string, status: string, note = "", override = false) =>
+  api(`/admin/drivers/${id}/status`, { method: "PATCH", body: { status, note, override } });
+export const adminReviewDocument = (driverId: string, fileId: string, body: { status: "under_review" | "approved" | "rejected"; reason?: string; expiresAt?: string }) =>
+  api(`/admin/drivers/${driverId}/documents/${fileId}`, { method: "PATCH", body });
 export const adminSetFeatured = (id: string, featured: boolean) =>
   api(`/admin/drivers/${id}/featured`, { method: "PATCH", body: { featured } });
-export const adminListJobs = () => api("/admin/jobs");
+export const adminListJobs = (includeArchived = false) => api("/admin/jobs", { query: { includeArchived: includeArchived ? "true" : "" } });
+export const adminJobDetail = (jobId: string) => api(`/admin/jobs/${jobId}`);
 export const adminJobBids = (jobId: string) => api(`/admin/jobs/${jobId}/bids`);
+export const adminArchiveJob = (jobId: string, reason: string) => api(`/admin/jobs/${jobId}/archive`, { method: "POST", body: { reason } });
+export const adminCancelJob = (jobId: string, reason: string) => api(`/admin/jobs/${jobId}/cancel`, { method: "POST", body: { reason } });
+export const adminApprovePayout = (jobId: string, note = "", overrideHold = false) =>
+  api(`/admin/jobs/${jobId}/payout/approve`, { method: "POST", body: { note, overrideHold } });
 export const adminAssignJob = (jobId: string, driverId: string) =>
   api(`/admin/jobs/${jobId}/assign`, { method: "POST", body: { driverId } });
 export const adminCompleteJob = (jobId: string) => api(`/admin/jobs/${jobId}/complete`, { method: "POST" });

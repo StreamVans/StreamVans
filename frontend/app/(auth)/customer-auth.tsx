@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { ScreenHeader } from "@/src/components/Header";
 import { Button, Card, Field, Input, Segmented } from "@/src/components/ui";
 import { useToast } from "@/src/components/Toast";
@@ -10,6 +10,7 @@ import { colors, fonts, spacing } from "@/src/theme/theme";
 
 export default function CustomerAuth() {
   const { customerLogin, customerRegister } = useAuth();
+  const { next } = useLocalSearchParams<{ next?: string }>();
   const toast = useToast();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [loading, setLoading] = useState(false);
@@ -27,7 +28,8 @@ export default function CustomerAuth() {
           password: f.password, address: f.address.trim(),
         });
       }
-      router.replace("/(customer)");
+      // "Get a quote" on the welcome page lands straight in the booking flow after sign-in.
+      router.replace(next === "quote" ? "/(customer)/book" : "/(customer)");
     } catch (e: any) {
       toast.show(e.message || "Something went wrong", "error");
     } finally {
@@ -37,7 +39,7 @@ export default function CustomerAuth() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScreenHeader title="Customer" subtitle="Book vans, movers & couriers" back />
+      <ScreenHeader title="Customer" subtitle={next === "quote" ? "Sign in to get your quote" : "Removals, single items & business deliveries"} back />
       <KeyboardAwareScrollView contentContainerStyle={{ padding: spacing.lg }} keyboardShouldPersistTaps="handled" bottomOffset={20}>
         <Card>
           <Segmented
@@ -66,6 +68,14 @@ export default function CustomerAuth() {
             Use review account
           </Text>
         )}
+        {mode === "register" && (
+          <Text style={styles.consent}>
+            By creating an account you agree to our{" "}
+            <Text style={styles.consentLink} onPress={() => router.push("/legal/terms" as any)} testID="cust-terms">Terms & Conditions</Text> and{" "}
+            <Text style={styles.consentLink} onPress={() => router.push("/legal/privacy" as any)} testID="cust-privacy">Privacy Policy</Text>.
+          </Text>
+        )}
+        <Text style={styles.staff} onPress={() => router.push("/(auth)/staff-login")} accessibilityRole="link" testID="cust-staff">Staff sign in</Text>
       </KeyboardAwareScrollView>
     </View>
   );
@@ -73,4 +83,7 @@ export default function CustomerAuth() {
 
 const styles = StyleSheet.create({
   demo: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brand, textAlign: "center", marginTop: spacing.lg },
+  consent: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, textAlign: "center", marginTop: spacing.md, lineHeight: 18 },
+  consentLink: { fontFamily: fonts.semibold, color: colors.brand },
+  staff: { fontFamily: fonts.medium, fontSize: 13, color: colors.textMuted, textAlign: "center", marginTop: spacing.xl, paddingVertical: spacing.sm },
 });

@@ -1,149 +1,168 @@
 import React, { useCallback, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import Ionicons from "@react-native-vector-icons/ionicons";
 import { usePolling } from "@/src/hooks/use-polling";
-import { ScreenHeader } from "@/src/components/Header";
-import { Badge, Card, KPICard, Loader, SectionTitle } from "@/src/components/ui";
-import { useAuth } from "@/src/context/AuthContext";
-import { adminReporting, adminStripeStatus, adminWebsiteSync } from "@/src/api/client";
+import { BrandHeader } from "@/src/components/BrandHeader";
+import { Badge, Card, KPICard, Loader, SectionTitle, Segmented } from "@/src/components/ui";
+import { NotificationBell } from "@/src/components/NotificationBell";
+import { adminAlerts, adminListJobs, adminReporting, adminWebsiteSync } from "@/src/api/client";
 import { courierDashboard, courierDispatch } from "@/src/api/courier";
-import { WebsiteSyncCard, WebsiteSyncStatus } from "@/src/components/WebsiteSyncCard";
+import { WebsiteSyncStatus } from "@/src/components/WebsiteSyncCard";
 import { PriceChangeBanner } from "@/src/components/PriceChangeBanner";
-import { gbp } from "@/src/utils/format";
+import { gbp, jobStatusMeta, paymentMeta, payoutStatusMeta } from "@/src/utils/format";
 import { colors, fonts, spacing } from "@/src/theme/theme";
 
+type Period = "week" | "month" | "all";
+
+/** Admin → Overview: what needs attention first, then money (each measure separate), then recent jobs. */
 export default function AdminDashboard() {
-  const { signOut } = useAuth();
+  const [period, setPeriod] = useState<Period>("week");
   const [r, setR] = useState<any>(null);
-  const [stripe, setStripe] = useState<any>(null);
   const [sync, setSync] = useState<WebsiteSyncStatus | null>(null);
   const [courier, setCourier] = useState<any>(null);
   const [dispatch, setDispatch] = useState<any>(null);
+  const [alerts, setAlerts] = useState<any>(null);
+  const [jobs, setJobs] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+
   const load = useCallback(() => {
-    adminReporting().then(setR).catch(() => setR(null));
+    adminReporting(period).then(setR).catch(() => setR((p: any) => p));
     courierDashboard().then(setCourier).catch(() => setCourier(null));
     courierDispatch().then(setDispatch).catch(() => setDispatch(null));
-    adminStripeStatus().then(setStripe).catch(() => setStripe(null));
     adminWebsiteSync().then(setSync).catch(() => setSync(null));
-  }, []);
+    adminAlerts().then(setAlerts).catch(() => setAlerts(null));
+    adminListJobs().then((j) => setJobs(Array.isArray(j) ? j : [])).catch(() => {});
+  }, [period]);
   usePolling(load, 15000);
 
-  if (!r) return <View style={{ flex: 1, backgroundColor: colors.bg }}><ScreenHeader title="Overview" /><Loader /></View>;
+  if (!r) return <View style={{ flex: 1, backgroundColor: colors.bg }}><BrandHeader greeting="Operations overview" /><Loader /></View>;
 
-  const alerts = [
-    { label: "Payouts due", value: gbp(r.payoutsDue), icon: "cash", color: colors.warning, bg: colors.warningTint },
-    { label: "Refunds due", value: gbp(r.refundsDue), icon: "return-down-back", color: colors.error, bg: colors.errorTint },
-    { label: "Open disputes", value: r.openDisputes, icon: "warning", color: colors.error, bg: colors.errorTint },
-    { label: "Pending drivers", value: r.pendingDrivers, icon: "hourglass", color: colors.brand, bg: colors.brandTint },
-  ];
+  const unreadAlerts = alerts?.total ?? 0;
+  const exceptions = courier?.exceptions || 0;
+  const uncovered = dispatch?.uncovered || 0;
+  const attention: { key: string; icon: string; color: string; bg: string; label: string; to: string }[] = [];
+  if (r.pendingDrivers) attention.push({ key: "drivers", icon: "people-outline", color: colors.brand, bg: colors.brandTint, label: `${r.pendingDrivers} driver application${r.pendingDrivers === 1 ? "" : "s"}`, to: "/(admin)/drivers" });
+  if (r.payoutsAwaitingApproval) attention.push({ key: "approve", icon: "hourglass-outline", color: colors.warning, bg: colors.warningTint, label: `${gbp(r.payoutsAwaitingApproval)} payouts awaiting approval`, to: "/(admin)/finance" });
+  if (r.payoutsDue) attention.push({ key: "payouts", icon: "cash-outline", color: colors.accent, bg: colors.accentTint, label: `${gbp(r.payoutsDue)} payouts due`, to: "/(admin)/finance" });
+  if (r.refundsDue) attention.push({ key: "refunds", icon: "return-down-back-outline", color: colors.error, bg: colors.errorTint, label: `${gbp(r.refundsDue)} refunds due`, to: "/(admin)/finance?tab=refunds" });
+  if (r.openDisputes) attention.push({ key: "disputes", icon: "alert-circle-outline", color: colors.error, bg: colors.errorTint, label: `${r.openDisputes} open dispute${r.openDisputes === 1 ? "" : "s"}`, to: "/(admin)/finance?tab=disputes" });
+  if (exceptions) attention.push({ key: "exceptions", icon: "warning-outline", color: colors.warning, bg: colors.warningTint, label: `${exceptions} delivery exception${exceptions === 1 ? "" : "s"}`, to: "/(admin)/parcels" });
+  if (uncovered) attention.push({ key: "uncovered", icon: "navigate-outline", color: colors.accent, bg: colors.accentTint, label: `${uncovered} route${uncovered === 1 ? "" : "s"} need a driver`, to: "/(admin)/routes" });
+  if (r.discontinuedBookingsPending) attention.push({ key: "legacy", icon: "archive-outline", color: colors.textSecondary, bg: colors.surfaceSubtle, label: `${r.discontinuedBookingsPending} legacy rental booking${r.discontinuedBookingsPending === 1 ? "" : "s"} to review`, to: "/(admin)/bookings" });
+
+  const recent = jobs.slice(0, 3);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScreenHeader title="Overview" subtitle="StreamVans operations" right={<Text style={styles.logout} onPress={async () => { await signOut(); router.replace("/(auth)/welcome"); }}>Sign out</Text>} />
+      <BrandHeader right={<NotificationBell href="/(admin)/alerts" count={unreadAlerts} label="Alerts" />} testID="admin-home-header" />
       <ScrollView
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxxl }}
+        contentContainerStyle={{ padding: spacing.lg, paddingTop: 0, paddingBottom: spacing.xxxl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); setTimeout(() => setRefreshing(false), 600); }} />}
       >
+        <Text style={styles.h1} accessibilityRole="header">Operations overview</Text>
+        <View style={{ marginBottom: spacing.lg }}>
+          <Segmented options={[{ key: "week", label: "This week" }, { key: "month", label: "This month" }, { key: "all", label: "All time" }]} value={period} onChange={(k) => setPeriod(k as Period)} testID="overview-period" />
+        </View>
+
         <PriceChangeBanner count={sync?.unreadPriceAlerts || 0} changes={sync?.lastChanges} />
-        <SectionTitle title="Revenue" />
-        <View style={styles.grid}>
-          <View style={styles.cell}><KPICard label="GMV (paid)" value={gbp(r.gmv)} icon="trending-up" color={colors.success} bg={colors.successTint} /></View>
-          <View style={styles.cell}><KPICard label="Commission (5%)" value={gbp(r.commission)} icon="pie-chart" color={colors.brand} bg={colors.brandTint} /></View>
-        </View>
-        <View style={styles.grid}>
-          <View style={styles.cell}><KPICard label="Driver earnings" value={gbp(r.driverEarnings)} icon="wallet" color={colors.accent} bg={colors.accentTint} /></View>
-          <View style={styles.cell}><KPICard label="Bookings" value={r.totalBookings} icon="calendar" color={colors.brandDark} bg={colors.brandTint} /></View>
-        </View>
 
-        <SectionTitle title="Needs attention" />
-        <View style={styles.grid}>
-          {alerts.map((a) => <View key={a.label} style={styles.cell}><KPICard label={a.label} value={a.value} icon={a.icon} color={a.color} bg={a.bg} /></View>)}
-        </View>
-
-        <SectionTitle title="Courier today" action="Parcels" onAction={() => router.push("/(admin)/parcels")} />
-        {courier ? (
-          <>
-            <View style={styles.grid}>
-              <View style={styles.cell}><KPICard label="Expected" value={courier.parcels?.expected || 0} icon="time" color={colors.textSecondary} bg={colors.surfaceSubtle} /></View>
-              <View style={styles.cell}><KPICard label="Received" value={(courier.parcels?.received || 0) + (courier.parcels?.sorted || 0) + (courier.parcels?.allocated || 0) + (courier.parcels?.out_for_delivery || 0) + (courier.parcels?.delivered || 0) + (courier.parcels?.failed || 0)} icon="download" color={colors.brand} bg={colors.brandTint} hint={`${courier.parcels?.sorted || 0} sorted`} /></View>
-            </View>
-            <View style={styles.grid}>
-              <View style={styles.cell}><KPICard label="Unallocated" value={(courier.parcels?.received || 0) + (courier.parcels?.sorted || 0)} icon="git-branch" color={colors.brandBright} bg={colors.brandTint} /></View>
-              <View style={styles.cell}><KPICard label="Active routes" value={courier.rounds?.dispatched || 0} icon="navigate" color={colors.accent} bg={colors.accentTint} hint={`${dispatch?.uncovered || 0} need a driver`} /></View>
-            </View>
-            <View style={styles.grid}>
-              <View style={styles.cell}><KPICard label="Delivered" value={courier.parcels?.delivered || 0} icon="checkmark-circle" color={colors.success} bg={colors.successTint} hint={`${courier.successRate}% success`} /></View>
-              <View style={styles.cell}><KPICard label="Failed" value={courier.parcels?.failed || 0} icon="alert-circle" color={colors.error} bg={colors.errorTint} hint={`${courier.exceptions || 0} exceptions`} /></View>
-            </View>
-            <View style={styles.grid}>
-              <View style={styles.cell}><KPICard label="Available drivers" value={dispatch?.availableDrivers?.length ?? "—"} icon="people" color={colors.brandDark} bg={colors.surfaceSubtle} hint={`${dispatch?.driverCount ?? 0} verified`} /></View>
-              <View style={styles.cell}><KPICard label="Returns" value={courier.returns || 0} icon="return-down-back" color={colors.warning} bg={colors.warningTint} /></View>
-            </View>
-          </>
-        ) : <Card style={{ marginBottom: spacing.md }}><Text style={styles.rowLabel}>Courier data unavailable.</Text></Card>}
-
-        <SectionTitle title="Marketplace jobs" />
-        <Card>
-          <Row label="Total jobs" value={r.totalJobs} />
-          <Row label="Open (bidding)" value={r.openJobs} />
-          <Row label="Active (in progress)" value={r.activeJobs} />
-          <Row label="Completed" value={r.completedJobs} />
-          <Row label="Cancelled" value={r.cancelledJobs} last />
+        <Card style={{ marginBottom: spacing.lg }} testID="needs-attention">
+          <Text style={styles.cardTitle}>Needs attention</Text>
+          {attention.length === 0 ? (
+            <View style={styles.allClear}><Ionicons name="checkmark-circle" size={20} color={colors.success} /><Text style={styles.allClearText}>All clear — nothing is waiting on you.</Text></View>
+          ) : attention.map((a, i) => (
+            <Pressable key={a.key} onPress={() => router.push(a.to as any)} style={[styles.attRow, i < attention.length - 1 && styles.attBorder]} accessibilityRole="button" testID={`attention-${a.key}`}>
+              <View style={[styles.attIcon, { backgroundColor: a.bg }]}><Ionicons name={a.icon as any} size={18} color={a.color} /></View>
+              <Text style={styles.attLabel}>{a.label}</Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </Pressable>
+          ))}
         </Card>
 
-        <SectionTitle title="Website sync" />
-        <WebsiteSyncCard sync={sync} onSynced={setSync} />
+        <SectionTitle title="Payments and earnings" />
+        <View style={styles.grid}>
+          <View style={styles.cell}><KPICard label="Customer payments" value={gbp(r.customerPayments)} icon="card-outline" color={colors.brand} bg={colors.brandTint} /></View>
+          <View style={styles.cell}><KPICard label="Platform commission" value={gbp(r.commission)} icon="stats-chart-outline" color={colors.brand} bg={colors.brandTint} /></View>
+        </View>
+        <View style={styles.grid}>
+          <View style={styles.cell}><KPICard label="Driver earnings" value={gbp(r.driverEarnings)} icon="person-outline" color={colors.accent} bg={colors.accentTint} /></View>
+          <View style={styles.cell}><KPICard label="Bookings" value={r.totalBookings} icon="calendar-outline" color={colors.brand} bg={colors.brandTint} hint={r.directRevenue ? `${gbp(r.directRevenue)} direct` : undefined} /></View>
+        </View>
+        <Text style={styles.caption}>Paid transactions · {r.periodLabel}. Commission is 5% of customer payments; driver earnings are the remaining 95%.</Text>
 
-        <SectionTitle title="Payments (Stripe)" />
-        <Card>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.sm }}>
-            <Badge
-              label={stripe?.mode === "live" ? "LIVE MODE" : "TEST MODE"}
-              color={stripe?.mode === "live" ? colors.success : colors.warning}
-              bg={stripe?.mode === "live" ? colors.successTint : colors.warningTint}
-              icon="card"
-            />
-            {stripe?.accountName ? <Text style={styles.stripeAcct}>{stripe.accountName}</Text> : null}
-          </View>
-          <Row label="API key" value={stripe ? (stripe.keyValid ? "Valid ✓" : "Invalid ✕") : "Checking…"} />
-          <Row label="Charges" value={stripe?.chargesEnabled ? "Enabled ✓" : "Disabled"} />
-          <Row label="Payouts" value={stripe?.payoutsEnabled ? "Enabled ✓" : "Disabled"} last />
-          {stripe?.mode !== "live" && (
-            <Text style={styles.stripeNote}>
-              Test mode — no real money moves. To go live: replace STRIPE_SECRET_KEY with your sk_live key in the deployment environment settings and redeploy. This panel turns green when the live key is valid.
-            </Text>
-          )}
+        <SectionTitle title="Driver payouts" action="Finance" onAction={() => router.push("/(admin)/finance")} />
+        <Card style={{ marginBottom: spacing.lg }} testID="payout-ledger">
+          <Row label="Awaiting approval" value={gbp(r.payoutsAwaitingApproval)} meta={payoutStatusMeta("awaiting_approval")} onPress={() => router.push("/(admin)/finance?group=awaiting_approval" as any)} />
+          <Row label="Held" value={gbp(r.payoutsHeld)} meta={payoutStatusMeta("held")} hint={r.heldReasons?.length ? r.heldReasons.map((h: any) => h.label).filter(Boolean).slice(0, 2).join(" · ") : undefined} onPress={() => router.push("/(admin)/finance?group=held" as any)} />
+          <Row label="Due (approved, to pay)" value={gbp(r.payoutsDue)} meta={payoutStatusMeta("due")} onPress={() => router.push("/(admin)/finance?group=due" as any)} />
+          <Row label={`Completed · ${r.periodLabel.toLowerCase()}`} value={gbp(r.payoutsCompleted)} meta={payoutStatusMeta("paid")} onPress={() => router.push("/(admin)/finance?group=paid" as any)} last />
         </Card>
 
-        <SectionTitle title="Drivers" />
-        <Card>
-          <Row label="Total drivers" value={r.totalDrivers} />
-          <Row label="Verified" value={r.verifiedDrivers} />
-          <Row label="Pending review" value={r.pendingDrivers} />
-          <Row label="Featured" value={r.featuredDrivers} last />
-        </Card>
+        <SectionTitle title="Recent jobs" action="All jobs" onAction={() => router.push("/(admin)/jobs")} />
+        {recent.length === 0 ? <Card><Text style={styles.caption}>No marketplace jobs yet.</Text></Card> : recent.map((j) => {
+          const sm = jobStatusMeta(j.status);
+          const pm = paymentMeta(j.paymentStatus);
+          const po = payoutStatusMeta(j.payoutStatus);
+          return (
+            <Card key={j.id} style={{ marginBottom: spacing.sm }} onPress={() => router.push(`/(admin)/job/${j.id}` as any)} testID={`recent-job-${j.id}`}>
+              <View style={{ flexDirection: "row", gap: spacing.md, alignItems: "flex-start" }}>
+                <View style={styles.jobIcon}><Ionicons name="bus-outline" size={22} color={colors.brand} /></View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.jobTitle} numberOfLines={1}>{j.jobType}</Text>
+                  <Text style={styles.jobMeta} numberOfLines={1}>{j.pickupArea || "—"} → {j.deliveryArea || "—"}{j.demo ? " · demo" : ""}</Text>
+                  <View style={{ flexDirection: "row", gap: 6, marginTop: spacing.sm, flexWrap: "wrap" }}>
+                    <Badge label={sm.label} color={sm.color} bg={sm.bg} icon={sm.icon} />
+                    <Badge label={pm.label} color={pm.color} bg={pm.bg} icon={pm.icon} />
+                  </View>
+                  {j.payoutStatus ? <Text style={styles.payoutLine}>Payout: <Text style={{ color: po.color, fontFamily: fonts.semibold }}>{po.label.toLowerCase()}</Text></Text> : null}
+                </View>
+                <Text style={styles.amt}>{j.acceptedAmount ? gbp(j.acceptedAmount) : j.budget ? (/^\d+(\.\d+)?$/.test(String(j.budget)) ? gbp(Number(j.budget)) : j.budget) : "—"}</Text>
+              </View>
+              <View style={styles.viewRow}><Text style={styles.viewText}>View details</Text><Ionicons name="chevron-forward" size={16} color={colors.brand} /></View>
+            </Card>
+          );
+        })}
       </ScrollView>
     </View>
   );
 }
 
-function Row({ label, value, last }: { label: string; value: any; last?: boolean }) {
+function Row({ label, value, meta, hint, onPress, last }: { label: string; value: string; meta: { color: string; icon: string }; hint?: string; onPress?: () => void; last?: boolean }) {
   return (
-    <View style={[styles.row, last && { borderBottomWidth: 0 }]}>
-      <Text style={styles.rowLabel}>{label}</Text>
+    <Pressable onPress={onPress} style={[styles.row, last && { borderBottomWidth: 0 }]} accessibilityRole="button">
+      <Ionicons name={meta.icon as any} size={16} color={meta.color} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        {hint ? <Text style={styles.rowHint} numberOfLines={1}>{hint}</Text> : null}
+      </View>
       <Text style={styles.rowValue}>{value}</Text>
-    </View>
+      <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginBottom: spacing.sm },
-  cell: { width: "47%", flexGrow: 1 },
-  row: { flexDirection: "row", justifyContent: "space-between", paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.divider },
-  rowLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.textSecondary },
+  h1: { fontFamily: fonts.display, fontSize: 24, color: colors.brandDark, letterSpacing: -0.4, marginBottom: spacing.md },
+  cardTitle: { fontFamily: fonts.heading, fontSize: 17, color: colors.text, marginBottom: spacing.sm },
+  allClear: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm },
+  allClearText: { fontFamily: fonts.medium, fontSize: 14, color: colors.textSecondary },
+  attRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, minHeight: 52 },
+  attBorder: { borderBottomWidth: 1, borderBottomColor: colors.divider },
+  attIcon: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  attLabel: { flex: 1, fontFamily: fonts.medium, fontSize: 15, color: colors.text },
+  grid: { flexDirection: "row", gap: spacing.md, marginBottom: spacing.md },
+  cell: { flex: 1 },
+  caption: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginBottom: spacing.lg, lineHeight: 17 },
+  row: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm + 2, borderBottomWidth: 1, borderBottomColor: colors.divider, minHeight: 44 },
+  rowLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
+  rowHint: { fontFamily: fonts.regular, fontSize: 11, color: colors.textMuted, marginTop: 1 },
   rowValue: { fontFamily: fonts.heading, fontSize: 15, color: colors.text },
-  logout: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brand },
-  stripeAcct: { fontFamily: fonts.medium, fontSize: 12, color: colors.textSecondary },
-  stripeNote: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: spacing.md, lineHeight: 17 },
+  jobIcon: { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.brandTint, alignItems: "center", justifyContent: "center" },
+  jobTitle: { fontFamily: fonts.heading, fontSize: 15, color: colors.text },
+  jobMeta: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  payoutLine: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginTop: spacing.sm },
+  amt: { fontFamily: fonts.display, fontSize: 17, color: colors.text },
+  viewRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: spacing.md, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.divider },
+  viewText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.brand },
 });

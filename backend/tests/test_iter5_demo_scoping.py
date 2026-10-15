@@ -234,7 +234,7 @@ def test_verified_new_driver_sees_no_demo_jobs(session, admin_token, new_driver)
     assert new_driver["id"], "no driver id resolved"
     r = session.patch(
         f"{API}/admin/drivers/{new_driver['id']}/status",
-        json={"status": "verified"},
+        json={"status": "verified", "override": True, "note": "test: manual exception"},
         headers={"Authorization": f"Bearer {admin_token}"},
     )
     assert r.status_code in (200, 204), r.text

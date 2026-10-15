@@ -3,6 +3,7 @@ import {
   clearSession,
   customerLoginApi,
   customerRegisterApi,
+  depotLoginApi,
   driverLoginApi,
   driverMe,
   driverRegisterApi,
@@ -24,6 +25,7 @@ type AuthValue = {
   driverLogin: (email: string, password: string) => Promise<void>;
   driverRegister: (data: any) => Promise<void>;
   staffLogin: (email: string, password: string) => Promise<void>;
+  depotLogin: (email: string, password: string) => Promise<void>;
   setProfile: (p: any) => void;
   refreshDriver: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -80,6 +82,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await persist({ role: "staff", token: d.token, profile: { email: d.email, name: "Staff" } });
   }, [persist]);
 
+  const depotLogin = useCallback(async (email: string, password: string) => {
+    const d = await depotLoginApi(email, password);
+    await persist({ role: "depot", token: d.token, profile: d.staff });
+  }, [persist]);
+
   const setProfile = useCallback((p: any) => {
     setSession((prev) => {
       if (!prev) return prev;
@@ -115,6 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         driverLogin,
         driverRegister,
         staffLogin,
+        depotLogin,
         setProfile,
         refreshDriver,
         signOut,

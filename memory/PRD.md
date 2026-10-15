@@ -1,3 +1,31 @@
+## SESSION 4 UPDATE — Parcel Receiving Staff role (June 2026)
+
+New restricted role for warehouse staff who scan incoming parcels and record receipt at ONE assigned depot.
+- Backend `backend/depot_staff.py` (mounted from server.py; bind(db, require_staff, staff_scope)). Collections
+  `depot_staff` (admin-created accounts, bcrypt, status active|disabled, depotId, audit[]) and `courier_receipts`
+  (one row per scan: result received|already_received|unknown|other_depot|exception, status received|voided|exception,
+  staffId/staffName/depotId/at/localDate (Europe/London depot-local date), sortingBay, exception, clientRef, corrections[]).
+- JWT role `depot_staff` accepted ONLY by `require_depot_staff` (live DB status check → disable = immediate lockout);
+  `require_staff`/driver/customer deps reject it (401/403) so money, drivers, bids, customers, routes, other depots are
+  blocked at the API, not just hidden.
+- Endpoints: POST /api/depot/login · GET /depot/me · GET /depot/home · GET /depot/lookup?barcode · POST /depot/receive
+  {barcode, clientRef?, exception?} · POST /depot/receive/sync {scans[]} (idempotent via clientRef) · POST /depot/exceptions
+  · GET /depot/received?date. Receiving sets parcel status expected→received ONLY (never delivered/jobs/payouts);
+  exceptions (damaged/unreadable_label/discrepancy) create an open courier_incident (source=receiving) for admins.
+  Unknown / other-depot barcodes → exception rows, never a parcel record. Duplicate scans → "Already received" + original time.
+- Admin (require_staff): GET/POST /api/admin/depot-staff, PATCH /admin/depot-staff/{id} (name/depot/status/password, audited),
+  GET /admin/receiving?date&depotId (per-depot summary + log), POST /admin/receiving/{id}/void {reason} (audit kept, parcel → expected).
+- Frontend: route group `app/(depot)/` — tabs Scan (index: name/depot/date, big Scan & Receive, by-me vs depot-total KPIs,
+  result cards ready/done/issue/queued, recent activity, report-problem sheet), Received Today (counts, queued-offline section
+  + Sync now, filters All/By me/Exceptions), Account (read-only depot/role, sign out). Staff sign-in screen now has a
+  segmented Admin / Parcel receiving mode. Admin → More → "Depot receiving staff" (`(admin)/depot-staff.tsx`): accounts +
+  receiving log with void. Offline queue `src/utils/offlineReceipts.ts` (AsyncStorage, clientRef idempotency).
+- Seed: depot@streamvans.com / Depot123! (Jamie Patel, Dundee Hub) + review@streamvans.com; demo manifest BT-REVIEW002
+  with expected parcels NLP200001–05 (reset to expected on restart).
+- Tests: `backend/tests/test_depot_staff.py` (30/30) — all §8 acceptance checks.
+
+---
+
 ## SESSION 3 UPDATE — Real Stripe SDK swap verified + live-data migration tooling (June 2026)
 
 Replaced the Emergent Stripe proxy with the DIRECT `stripe` Python SDK using the merchant's REAL
